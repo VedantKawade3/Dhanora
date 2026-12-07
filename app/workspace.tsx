@@ -90,6 +90,8 @@ export default function Workspace() {
   const [language, setLanguage] = useState<Lang>('en')
   const [csrf, setCsrf] = useState<string | null>(null)
   const [ready, setReady] = useState(false)
+  const [settings, setSettings] = useState(false)
+  const mobileScroll = useRef<HTMLElement>(null)
   const [view, setView] = useState<View>('overview')
   const [budget, setBudget] = useState<Budget | null>(null)
   const [invoices, setInvoices] = useState<Invoice[]>([])
@@ -151,6 +153,9 @@ export default function Workspace() {
   }, [csrf, refresh, message])
 
   const activeId = detail?.invoice.id
+  useEffect(() => {
+    mobileScroll.current?.scrollTo(0, 0)
+  }, [view, settings, showUpload, activeId])
   const activeStatus = detail?.invoice.status
   useEffect(() => {
     if (!activeId || activeStatus !== 'processing' || !csrf) return
@@ -257,7 +262,7 @@ export default function Workspace() {
   const records = invoices.filter(invoice => (view !== 'overview' || invoice.status !== 'held') && (view !== 'review' || invoice.status === 'held') &&
     (!filter || invoice.status === filter) && `${invoice.supplierName ?? ''} ${invoice.invoiceNumber ?? ''}`.toLowerCase().includes(search.toLowerCase()))
   const usage = budget ? Math.min(100, Math.round(budget.spentPaise / (budget.limitPaise || 1) * 100)) : 0
-  const selectTab = (name: View) => { setView(name); setFilter(''); setSearch(''); setDetail(null); setError('') }
+  const selectTab = (name: View) => { setView(name); setSettings(false); setShowUpload(false); setFilter(''); setSearch(''); setDetail(null); setError('') }
   const summary = (invoice: Invoice) => language === 'mr' ? marathi[invoice.reasonCode] ?? invoice.summary : invoice.summary
 
   const queueReason = (bill: Invoice) => {
@@ -268,23 +273,42 @@ export default function Workspace() {
     if (language === 'mr') return `बिल आदेशापेक्षा ${amount} ${difference > 0 ? 'जास्त' : 'कमी'}`
     return difference > 0 ? `Bill exceeds order by ${amount}` : `Bill is ${amount} below order`
   }
-  return <div className="shell">
+  const signOut = async () => { try { await request('/api/session', { method: 'DELETE' }); selectTab('overview'); setFile(null); uploadKey.current = ''; setCsrf(null); setInvoices([]); setDetail(null); setBudget(null); setSuppliers([]); setError('') } catch (issue) { message(issue) } }
+  const openUpload = () => { setSettings(false); setDetail(null); setShowUpload(true); setError('') }
+  const mobileLabels = language === 'mr'
+    ? { overview: 'मुख्यपृष्ठ', bills: 'बिले', suppliers: wording.suppliers, settings: 'सेटिंग्ज', add: 'बिल जोडा' }
+    : { overview: 'Home', bills: 'Bills', suppliers: wording.suppliers, settings: 'Settings', add: 'Add bill' }
+  const mobileTabs = ['overview', 'bills', 'suppliers', 'settings'] as const
+  const selectedTab = settings ? 'settings' : view === 'budget' ? 'overview' : view === 'review' ? 'bills' : view
+  const pane = showUpload ? 'upload' : detail ? 'detail' : settings ? 'settings' : 'list'
+  return <div className="shell" data-pane={pane}>
     <aside className="sidebar"><img src="/logo.svg" alt="Dhanora" width="146" height="25" />
       <div className="shop"><span className="shop-icon" aria-hidden="true">PK</span><div><strong>{wording.shop}</strong><span>{wording.sandbox}</span></div></div>
       <nav aria-label={wording.title}>{(Object.keys(icons) as View[]).map(name => <button key={name} className={view === name ? 'active' : ''} aria-current={view === name ? 'page' : undefined} onClick={() => selectTab(name)}><span aria-hidden="true">{icons[name]}</span>{wording[name]}{name === 'review' && held > 0 && <small>{held}</small>}</button>)}</nav>
-      <button className="signout" onClick={async () => { try { await request('/api/session', { method: 'DELETE' }); setCsrf(null); setInvoices([]); setDetail(null); setBudget(null); setSuppliers([]); setError('') } catch (issue) { message(issue) } }}>{wording.signout}</button>
+      <button className="signout" onClick={signOut}>{wording.signout}</button>
     </aside>
-    <main className="main">
-      <div className="topline"><span>{wording[view]}</span><div><span className="sandbox-tag">{wording.sandbox}</span>{languagePicker}</div></div>
+    <main className="main" ref={mobileScroll}>
+      <div className="topline"><div className="phone-brand"><strong>Dhanora</strong><small>{wording.shop}</small></div><span>{wording[view]}</span><div><span className="sandbox-tag">{wording.sandbox}</span>{languagePicker}</div></div>
       <header className="heading"><div><h1>{view === 'overview' ? wording.title : wording[view]}</h1><p>{view === 'review' ? wording.reviewBlurb : wording.lead}</p></div>
-        <button className="primary" onClick={() => { setDetail(null); setShowUpload(true); setError('') }}>＋ {wording.add}</button></header>
+        <button className="primary" onClick={openUpload}>＋ {wording.add}</button></header>
+      <section className="phone-settings"><h1>{mobileLabels.settings}</h1><p>{wording.shop} · {wording.sandbox}</p><button disabled={busy} onClick={signOut}>{wording.signout}</button></section>
+      <h1 className="phone-title">{view === 'overview' ? mobileLabels.overview : wording[view]}</h1>
       {banner}
       {showUpload && <section className="panel upload"><h2>{wording.add}</h2><form onSubmit={upload}><label>{wording.select}<input type="file" accept="application/pdf,image/jpeg,image/png" disabled={busy} onChange={event => { const selected = event.target.files?.[0]; if (selected) { setFile(selected); uploadKey.current = '' } }} /></label>{file && <div className="draft-preview"><strong>{file.name}</strong>{preview && (file.type === 'application/pdf' ? <object data={preview} type="application/pdf" aria-label={file.name}><a href={preview} target="_blank" rel="noreferrer">{file.name}</a></object> : <img src={preview} alt={file.name} />)}<p>{wording.shop} · {wording.sandbox}</p><p>{language === 'mr' ? 'पात्र बिलाचे चाचणी देयक आपोआप होऊ शकते.' : 'Submitting starts verification. An eligible bill can be paid automatically in the sandbox.'}</p></div>}<div className="actions"><button className="primary" disabled={!file || busy}>{busy ? wording.uploading : wording.upload}</button><button type="button" disabled={busy} onClick={() => setShowUpload(false)}>{wording.cancel}</button></div></form></section>}
       {!detail && (view === 'overview' || view === 'budget') && budget && <section className="metrics" aria-label={wording.budget}>
         <div className="balance"><div className="metric-label">{wording.available}</div><strong>{rupees(budget.remainingPaise)}</strong><div className="track"><span style={{ width: usage + '%' }} /></div><div className="balance-meta"><span>{usage}%</span><span>{rupees(budget.limitPaise)} · {wording.limit}</span></div></div>
+        <div className="phone-metrics">
+          <span>{wording.spent} · {rupees(budget.spentPaise)}</span>
+          <span>{budget.weekStart} – {new Date(Date.parse(budget.weekEndExclusive) - 86400000).toISOString().slice(0, 10)}</span>
+          <span>{wording.reserved} · {rupees(budget.reservedPaise)}</span>
+        </div>
         <div className="metric"><span className="metric-icon" aria-hidden="true">↗</span><div className="metric-label">{wording.spent}</div><strong>{rupees(budget.spentPaise)}</strong><span>{budget.weekStart} – {new Date(Date.parse(budget.weekEndExclusive) - 86400000).toISOString().slice(0, 10)}</span></div>
         <div className="metric"><span className="metric-icon orange" aria-hidden="true">{view === 'budget' ? '◫' : '◷'}</span><div className="metric-label">{view === 'budget' ? wording.reserved : wording.review}</div><strong>{view === 'budget' ? rupees(budget.reservedPaise) : held}</strong>{view !== 'budget' && <button className="link" onClick={() => selectTab('review')}>{wording.review} →</button>}</div>
       </section>}
+      {!detail && (view === 'overview' || view === 'bills') && <div className="phone-shortcuts">
+        {view === 'overview' && <button onClick={() => selectTab('budget')}>{wording.budget}</button>}
+        <button onClick={() => selectTab('review')}>{wording.review} · {held}</button>
+      </div>}
       {!detail && view === 'overview' && held > 0 && <section className="panel attention">
         <div className="panel-header"><h2>{wording.review} · {held}</h2></div>
         {invoices.filter(bill => bill.status === 'held').map(bill => <button key={bill.id} onClick={() => openBill(bill.id)}><span><strong>{bill.supplierName ?? wording.unknown}</strong><small>{queueReason(bill)}</small></span><b>{bill.amountPaise === null ? '—' : rupees(bill.amountPaise)}</b></button>)}
@@ -322,5 +346,13 @@ export default function Workspace() {
         </div></section>}
       <footer>{wording.noMoney}</footer>
     </main>
+    <div className="phone-dock">
+      {!settings && !showUpload && <button className="primary" disabled={busy} onClick={openUpload}>{mobileLabels.add}</button>}
+      {!detail && !showUpload && <nav aria-label={wording.title}>{mobileTabs.map(tab =>
+        <button key={tab} aria-current={selectedTab === tab ? 'page' : undefined} onClick={() => {
+          if (tab === 'settings') { selectTab('overview'); setSettings(true) } else selectTab(tab)
+        }}><span className="phone-icon"><img src={'/navigation/' + tab + '.svg'} alt="" width="24" height="24" /></span>{mobileLabels[tab]}</button>
+      )}</nav>}
+    </div>
   </div>
 }
