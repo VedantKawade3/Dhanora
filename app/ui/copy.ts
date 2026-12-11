@@ -302,7 +302,7 @@ export function deriveTrailFromInvoice(invoice: Invoice): SegmentState[] {
     case 'mandate_missing':
       return ['pass', 'pass', 'pass', 'pass', 'pass', 'hold', 'skip']
     case 'budget_exceeded':
-      return ['pass', 'pass', 'pass', 'pass', 'pass', 'fail', 'skip']
+      return ['pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'fail']
     case 'owner_rejected':
       return ['pass', 'pass', 'pass', 'fail', 'skip', 'skip', 'skip']
     default:

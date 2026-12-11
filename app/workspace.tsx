@@ -259,30 +259,6 @@ export default function Workspace() {
   async function review(action: 'approve' | 'reject') {
     if (!detail || !csrf || busy) return
     const bill = detail.invoice
-    const label = action === 'approve' ? wording.approve : wording.reject
-    const outcome =
-      action === 'approve'
-        ? language === 'mr'
-          ? 'देयकाची पुन्हा पडताळणी होईल.'
-          : 'Payment checks will run again.'
-        : language === 'mr'
-        ? 'बिल नाकारल्यास देयक दिले जाणार नाही.'
-        : 'Rejecting closes this bill without payment.'
-    if (
-      !window.confirm(
-        [
-          label,
-          bill.supplierName,
-          bill.invoiceNumber,
-          bill.amountPaise === null ? '' : rupeesPlain(bill.amountPaise),
-          outcome
-        ]
-          .filter(Boolean)
-          .join(' · ')
-      )
-    ) {
-      return
-    }
     const body = JSON.stringify({ action, expectedVersion: bill.version, note })
     const signature = bill.id + body
     if (reviewKey.current.signature !== signature) {
@@ -635,6 +611,7 @@ export default function Workspace() {
               {!settings && view === 'review' && (
                 <p className="t-sub" style={{ marginTop: 4 }}>{wording.reviewBlurb}</p>
               )}
+              {!settings && <span className="sandbox phone-sandbox">{wording.sandboxPill}</span>}
             </div>
             <div className="acts">
               <span className="sandbox">{wording.sandboxPill}</span>
@@ -815,42 +792,44 @@ export default function Workspace() {
                   <section className="bills glass">
                     <div className="bh">
                       <h2 className="t-title">{view === 'overview' ? wording.recent : wording[view]}</h2>
-                      <div className="field-wrap">
-                        <IconSearch />
-                        <input
-                          aria-label={wording.search}
-                          placeholder={wording.search}
-                          value={search}
-                          onChange={e => setSearch(e.target.value)}
-                        />
-                        {search && (
-                          <button
-                            type="button"
-                            className="clear-x"
-                            aria-label={wording.clearSearch}
-                            onClick={() => setSearch('')}
-                          >
-                            <IconClose />
-                          </button>
+                      <div className="bh-controls">
+                        <div className="field-wrap">
+                          <IconSearch />
+                          <input
+                            aria-label={wording.search}
+                            placeholder={wording.search}
+                            value={search}
+                            onChange={e => setSearch(e.target.value)}
+                          />
+                          {search && (
+                            <button
+                              type="button"
+                              className="clear-x"
+                              aria-label={wording.clearSearch}
+                              onClick={() => setSearch('')}
+                            >
+                              <IconClose />
+                            </button>
+                          )}
+                        </div>
+                        {view !== 'review' && (
+                          <SegmentedControl
+                            options={segOptions}
+                            value={filter}
+                            onChange={setFilter}
+                            layoutId={`seg-${view}`}
+                          />
                         )}
+                        <button
+                          type="button"
+                          className={`icon-btn${refreshing ? ' spinning' : ''}`}
+                          title={wording.refresh}
+                          aria-label={wording.refresh}
+                          onClick={() => refresh().catch(message)}
+                        >
+                          <IconRefresh />
+                        </button>
                       </div>
-                      {view !== 'review' && (
-                        <SegmentedControl
-                          options={segOptions}
-                          value={filter}
-                          onChange={setFilter}
-                          layoutId={`seg-${view}`}
-                        />
-                      )}
-                      <button
-                        type="button"
-                        className={`icon-btn${refreshing ? ' spinning' : ''}`}
-                        title={wording.refresh}
-                        aria-label={wording.refresh}
-                        onClick={() => refresh().catch(message)}
-                      >
-                        <IconRefresh />
-                      </button>
                     </div>
 
                     {records.length > 0 && (
