@@ -38,6 +38,23 @@ function useIsMobile() {
   return mobile
 }
 
+function trapTabFocus(container: HTMLElement | null, e: React.KeyboardEvent) {
+  if (e.key !== 'Tab' || !container) return
+  const focusable = container.querySelectorAll<HTMLElement>(
+    'button:not(:disabled), [href], input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])'
+  )
+  if (!focusable.length) return
+  const first = focusable[0]
+  const last = focusable[focusable.length - 1]
+  if (e.shiftKey && document.activeElement === first) {
+    e.preventDefault()
+    last.focus()
+  } else if (!e.shiftKey && document.activeElement === last) {
+    e.preventDefault()
+    first.focus()
+  }
+}
+
 function checksToSegments(checks: { outcome: string }[]): SegmentState[] {
   if (!checks.length) return ['run', 'wait', 'wait', 'wait', 'wait', 'wait', 'wait']
   return checks.map(c => {
@@ -80,20 +97,27 @@ export function BillDetailSheet({
   const isMobile = useIsMobile()
   const reduced = useReducedMotion()
   const [showActivity, setShowActivity] = useState(false)
+  const [confirmAction, setConfirmAction] = useState<'approve' | 'reject' | null>(null)
   const sheetRef = useRef<HTMLElement>(null)
 
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null
+    const prevOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
     sheetRef.current?.focus()
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
+      if (e.key === 'Escape') {
+        if (confirmAction) setConfirmAction(null)
+        else onClose()
+      }
     }
     window.addEventListener('keydown', onKey)
     return () => {
       window.removeEventListener('keydown', onKey)
+      document.body.style.overflow = prevOverflow
       prev?.focus?.()
     }
-  }, [onClose])
+  }, [onClose, confirmAction])
 
   const inv = detail.invoice
   const verifiedSupplier = suppliers.find(s => s.id === inv.supplierId)
@@ -164,6 +188,7 @@ export function BillDetailSheet({
         role="dialog"
         aria-modal="true"
         aria-labelledby="sheet-supplier-title"
+        onKeyDown={e => trapTabFocus(sheetRef.current, e)}
         className="sheet glass-strong"
         initial={
           reduced
@@ -328,7 +353,7 @@ export function BillDetailSheet({
                   <button
                     type="button"
                     className="icon-btn"
-                    style={{ width: 28, height: 28, minWidth: 28 }}
+                    style={{ width: 34, height: 34, minWidth: 34 }}
                     aria-label="Copy receipt ID"
                     onClick={() => onCopyReceipt(detail.sandboxPaymentId!)}
                   >
@@ -414,40 +439,79 @@ export function BillDetailSheet({
         {/* Sticky footer for held bills */}
         {inv.status === 'held' && (
           <div className="foot">
-            <label className="label" htmlFor="review-note">
-              {wording.note}
-            </label>
-            <textarea
-              id="review-note"
-              className="textarea"
-              maxLength={400}
-              placeholder={wording.notePlaceholder}
-              value={note}
-              onChange={e => setNote(e.target.value)}
-            />
-            <div className="row2">
-              <span className="t-cap">{wording.noteFooter}</span>
-              {inv.reasonCode === 'owner_approval_required' && (
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  disabled={busy}
-                  onClick={() => onReview('approve')}
-                >
-                  <IconCheck />
-                  {wording.approve}
-                </button>
-              )}
-              <button
-                type="button"
-                className="btn btn-danger"
-                disabled={busy}
-                onClick={() => onReview('reject')}
-              >
-                <IconClose />
-                {wording.reject}
-              </button>
-            </div>
+            {confirmAction ? (
+              <div className="confirm-box" role="alertdialog" aria-label={confirmAction === 'approve' ? wording.approve : wording.reject}>
+                <p className="t-body" style={{ fontWeight: 580 }}>
+                  {confirmAction === 'approve'
+                    ? (lang === 'mr'
+                        ? `${inv.supplierName ?? wording.unknown} (${inv.amountPaise !== null ? rupeesPlain(inv.amountPaise) : ''}) — देयकाची पुन्हा पडताळणी होईल.`
+                        : `Approve ${inv.supplierName ?? wording.unknown}${inv.amountPaise !== null ? ` (${rupeesPlain(inv.amountPaise)})` : ''}? Payment checks will run again.`)
+                    : (lang === 'mr'
+                        ? `${inv.supplierName ?? wording.unknown} (${inv.amountPaise !== null ? rupeesPlain(inv.amountPaise) : ''}) नाकारायचे? देयक दिले जाणार नाही.`
+                        : `Reject ${inv.supplierName ?? wording.unknown}${inv.amountPaise !== null ? ` (${rupeesPlain(inv.amountPaise)})` : ''}? Nothing will be paid.`)}
+                </p>
+                <div className="row2" style={{ marginTop: 12, justifyContent: 'flex-end' }}>
+                  <button
+                    type="button"
+                    className="btn btn-glass btn-sm"
+                    disabled={busy}
+                    onClick={() => setConfirmAction(null)}
+                  >
+                    {wording.cancel}
+                  </button>
+                  <button
+                    type="button"
+                    className={confirmAction === 'approve' ? 'btn btn-primary btn-sm' : 'btn btn-danger btn-sm'}
+                    disabled={busy}
+                    onClick={() => {
+                      const act = confirmAction
+                      setConfirmAction(null)
+                      onReview(act)
+                    }}
+                  >
+                    {confirmAction === 'approve' ? <IconCheck /> : <IconClose />}
+                    {confirmAction === 'approve' ? wording.approve : wording.reject}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <label className="label" htmlFor="review-note">
+                  {wording.note}
+                </label>
+                <textarea
+                  id="review-note"
+                  className="textarea"
+                  maxLength={400}
+                  placeholder={wording.notePlaceholder}
+                  value={note}
+                  onChange={e => setNote(e.target.value)}
+                />
+                <div className="row2">
+                  <span className="t-cap">{wording.noteFooter}</span>
+                  {inv.reasonCode === 'owner_approval_required' && (
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      disabled={busy}
+                      onClick={() => setConfirmAction('approve')}
+                    >
+                      <IconCheck />
+                      {wording.approve}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-danger"
+                    disabled={busy}
+                    onClick={() => setConfirmAction('reject')}
+                  >
+                    <IconClose />
+                    {wording.reject}
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         )}
       </motion.aside>
@@ -477,14 +541,38 @@ export function UploadModal({
   const wording = copy[lang]
   const reduced = useReducedMotion()
   const [dragOver, setDragOver] = useState(false)
+  const [fileError, setFileError] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
+  const modalRef = useRef<HTMLElement>(null)
+
+  const validateAndSelect = (selected: File) => {
+    const allowed = ['application/pdf', 'image/jpeg', 'image/png']
+    if (!allowed.includes(selected.type)) {
+      setFileError(lang === 'mr' ? 'कृपया PDF, JPEG किंवा PNG फाइल निवडा.' : 'Please choose a PDF, JPEG, or PNG file.')
+      return
+    }
+    if (selected.size > 10 * 1024 * 1024) {
+      setFileError(lang === 'mr' ? 'फाइल १० MiB पेक्षा लहान असावी.' : 'File must be 10 MiB or smaller.')
+      return
+    }
+    setFileError('')
+    onSelectFile(selected)
+  }
 
   useEffect(() => {
+    const prev = document.activeElement as HTMLElement | null
+    const prevOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    modalRef.current?.focus()
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !busy) onClose()
     }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      document.body.style.overflow = prevOverflow
+      prev?.focus?.()
+    }
   }, [busy, onClose])
 
   const checkingChecks = [
@@ -508,9 +596,12 @@ export function UploadModal({
       />
       <div className="upload-modal">
         <motion.section
+          ref={modalRef}
+          tabIndex={-1}
           role="dialog"
           aria-modal="true"
           aria-labelledby="upload-modal-title"
+          onKeyDown={e => trapTabFocus(modalRef.current, e)}
           className={`upload-card glass-strong${busy ? '' : ' compact'}`}
           initial={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: 12 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -586,9 +677,10 @@ export function UploadModal({
                   disabled={busy}
                   onChange={e => {
                     const selected = e.target.files?.[0]
-                    if (selected) onSelectFile(selected)
+                    if (selected) validateAndSelect(selected)
                   }}
                 />
+                {fileError && <p role="alert" className="field-err" style={{ marginBottom: 10 }}>{fileError}</p>}
 
                 {!file ? (
                   <div
@@ -611,7 +703,7 @@ export function UploadModal({
                       e.preventDefault()
                       setDragOver(false)
                       const dropped = e.dataTransfer.files?.[0]
-                      if (dropped) onSelectFile(dropped)
+                      if (dropped) validateAndSelect(dropped)
                     }}
                   >
                     <div className="icon-btn" style={{ width: 48, height: 48, color: 'var(--jade)' }}>

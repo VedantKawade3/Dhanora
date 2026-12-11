@@ -177,7 +177,7 @@ export function CheckStepper({
             : check.outcome === 'wait'
             ? 'wait'
             : 'fail'
-        const showDetail = check.outcome !== 'pass' || check.code === 'destination'
+        const showDetail = check.outcome !== 'pass'
         const content = (
           <>
             <span className="dot" aria-hidden="true">
