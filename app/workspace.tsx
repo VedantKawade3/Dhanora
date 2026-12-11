@@ -12,25 +12,25 @@ type Lang = 'en' | 'mr'
 const copy = {
   en: {
     shop: 'Patil Kirana', sandbox: 'Sandbox', overview: 'Overview', bills: 'Supplier bills', review: 'Review queue', suppliers: 'Suppliers', budget: 'Weekly budget',
-    title: 'Supplier payments', lead: 'Check supplier bills, track payments and see what needs your attention.',
+    title: 'Supplier payments',
     available: 'Available this week', spent: 'Paid this week', limit: 'Weekly limit', reserved: 'Reserved', add: 'Upload bill', refresh: 'Refresh',
     recent: 'Recent bills', search: 'Search supplier or bill number', all: 'All statuses', supplier: 'Supplier / bill', amount: 'Amount', status: 'Status', unknown: 'Unknown',
     empty: 'No bills match this view.', detail: 'Bill details', order: 'Purchase order', orderTotal: 'Order total', invoiceTotal: 'Bill total', verify: 'Verification checks',
     history: 'Audit history', original: 'Download original', duplicate: 'Open earlier bill', receipt: 'Sandbox receipt', approve: 'Approve payment', reject: 'Reject bill',
     note: 'Review note (optional)', token: 'Sandbox session token', open: 'Open workspace', signout: 'Sign out', loading: 'Loading workspace…',
-    signin: 'Open your sandbox workspace', signinHelp: 'Use the session token provided for this demo shop.', noMoney: 'No real money is moved.', reviewBlurb: 'Bills that need an owner decision.',
+    signin: 'Open your workspace', signinHelp: 'Use the session token provided for this demo shop.', noMoney: 'No real money is moved.', reviewBlurb: 'Bills that need an owner decision.',
     select: 'Choose a PDF, JPEG or PNG up to 10 MiB.', upload: 'Submit bill', cancel: 'Cancel', uploading: 'Uploading…', more: 'Load more', fallback: 'Detailed server evidence is shown in English.',
     pending: 'Awaiting sandbox confirmation'
   },
   mr: {
     shop: 'Patil Kirana', sandbox: 'चाचणी', overview: 'आढावा', bills: 'पुरवठादारांची बिले', review: 'तपासणीची बिले', suppliers: 'पुरवठादार', budget: 'साप्ताहिक मर्यादा',
-    title: 'पुरवठादारांना देयके', lead: 'पुरवठादारांची बिले तपासा आणि कोणत्या बिलाकडे लक्ष द्यायचे ते पहा.',
+    title: 'पुरवठादारांना देयके',
     available: 'या आठवड्यात शिल्लक', spent: 'या आठवड्यात दिले', limit: 'साप्ताहिक मर्यादा', reserved: 'राखीव', add: 'बिल जोडा', refresh: 'पुन्हा पहा',
     recent: 'अलीकडील बिले', search: 'पुरवठादार किंवा बिल क्रमांक शोधा', all: 'सर्व स्थिती', supplier: 'पुरवठादार / बिल', amount: 'रक्कम', status: 'स्थिती', unknown: 'माहिती उपलब्ध नाही',
     empty: 'या यादीत बिले नाहीत.', detail: 'बिलाचा तपशील', order: 'खरेदी आदेश', orderTotal: 'आदेशाची रक्कम', invoiceTotal: 'बिलाची रक्कम', verify: 'पडताळणी',
     history: 'नोंदींचा इतिहास', original: 'मूळ बिल डाउनलोड करा', duplicate: 'आधीचे बिल पहा', receipt: 'चाचणी पावती', approve: 'देयक मंजूर करा', reject: 'बिल नाकारा',
     note: 'तपासणीची नोंद (ऐच्छिक)', token: 'चाचणी सत्राचा टोकन', open: 'कार्यस्थळ उघडा', signout: 'बाहेर पडा', loading: 'कार्यस्थळ उघडत आहे…',
-    signin: 'चाचणी कार्यस्थळ उघडा', signinHelp: 'या दुकानासाठी दिलेला चाचणी टोकन वापरा.', noMoney: 'खरे पैसे पाठवले जात नाहीत.', reviewBlurb: 'मालकाच्या निर्णयाची वाट पाहणारी बिले.',
+    signin: 'तुमचे कार्यस्थळ उघडा', signinHelp: 'या दुकानासाठी दिलेला चाचणी टोकन वापरा.', noMoney: 'खरे पैसे पाठवले जात नाहीत.', reviewBlurb: 'मालकाच्या निर्णयाची वाट पाहणारी बिले.',
     select: '१० MiB पर्यंत PDF, JPEG किंवा PNG निवडा.', upload: 'बिल पाठवा', cancel: 'रद्द करा', uploading: 'बिल पाठवत आहे…', more: 'आणखी पहा', fallback: 'सर्व्हरवरील तपशील इंग्रजीत दिले आहेत.',
     pending: 'चाचणी पुष्टीची प्रतीक्षा आहे'
   }
@@ -72,7 +72,7 @@ const evidenceMr: Record<string, string> = {
   "budget_exceeded": "साप्ताहिक मर्यादा ओलांडली",
   "pass": "पडताळले"
 }
-const icons: Record<string, string> = { overview: '▦', bills: '▤', review: '◷', suppliers: '◉', budget: '◫' }
+const navigation: View[] = ['overview', 'bills', 'review', 'suppliers', 'budget']
 const format = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 0, maximumFractionDigits: 2 })
 const rupees = (paise: number) => format.format(paise / 100)
 
@@ -261,6 +261,9 @@ export default function Workspace() {
   const held = invoices.filter(invoice => invoice.status === 'held').length
   const records = invoices.filter(invoice => (view !== 'overview' || invoice.status !== 'held') && (view !== 'review' || invoice.status === 'held') &&
     (!filter || invoice.status === filter) && `${invoice.supplierName ?? ''} ${invoice.invoiceNumber ?? ''}`.toLowerCase().includes(search.toLowerCase()))
+  const weekDates = budget ? new Intl.DateTimeFormat(language === 'mr' ? 'mr-IN' : 'en-IN', {
+    day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC'
+  }).formatRange(new Date(budget.weekStart), new Date(Date.parse(budget.weekEndExclusive) - 86400000)) : ''
   const usage = budget ? Math.min(100, Math.round(budget.spentPaise / (budget.limitPaise || 1) * 100)) : 0
   const selectTab = (name: View) => { setView(name); setSettings(false); setShowUpload(false); setFilter(''); setSearch(''); setDetail(null); setError('') }
   const summary = (invoice: Invoice) => language === 'mr' ? marathi[invoice.reasonCode] ?? invoice.summary : invoice.summary
@@ -283,27 +286,27 @@ export default function Workspace() {
   const pane = showUpload ? 'upload' : detail ? 'detail' : settings ? 'settings' : 'list'
   return <div className="shell" data-pane={pane}>
     <aside className="sidebar"><img src="/logo.svg" alt="Dhanora" width="146" height="25" />
-      <div className="shop"><span className="shop-icon" aria-hidden="true">PK</span><div><strong>{wording.shop}</strong><span>{wording.sandbox}</span></div></div>
-      <nav aria-label={wording.title}>{(Object.keys(icons) as View[]).map(name => <button key={name} className={view === name ? 'active' : ''} aria-current={view === name ? 'page' : undefined} onClick={() => selectTab(name)}><span aria-hidden="true">{icons[name]}</span>{wording[name]}{name === 'review' && held > 0 && <small>{held}</small>}</button>)}</nav>
+      <div className="shop"><div><strong>{wording.shop}</strong><span>{wording.sandbox}</span></div></div>
+      <nav aria-label={wording.title}>{navigation.map(name => <button key={name} className={view === name ? 'active' : ''} aria-current={view === name ? 'page' : undefined} onClick={() => selectTab(name)}>{wording[name]}{name === 'review' && held > 0 && <small>{held}</small>}</button>)}</nav>
       <button className="signout" onClick={signOut}>{wording.signout}</button>
     </aside>
     <main className="main" ref={mobileScroll}>
       <div className="topline"><div className="phone-brand"><strong>Dhanora</strong><small>{wording.shop}</small></div><span>{wording[view]}</span><div><span className="sandbox-tag">{wording.sandbox}</span>{languagePicker}</div></div>
-      <header className="heading"><div><h1>{view === 'overview' ? wording.title : wording[view]}</h1><p>{view === 'review' ? wording.reviewBlurb : wording.lead}</p></div>
+      <header className="heading"><div><h1>{view === 'overview' ? wording.title : wording[view]}</h1>{view === 'review' && <p>{wording.reviewBlurb}</p>}{(view === 'overview' || view === 'budget') && weekDates && <p>{weekDates}</p>}</div>
         <button className="primary" onClick={openUpload}>＋ {wording.add}</button></header>
       <section className="phone-settings"><h1>{mobileLabels.settings}</h1><p>{wording.shop} · {wording.sandbox}</p><button disabled={busy} onClick={signOut}>{wording.signout}</button></section>
-      <h1 className="phone-title">{view === 'overview' ? mobileLabels.overview : wording[view]}</h1>
+      <h1 className="phone-title">{view === 'overview' ? wording.title : wording[view]}</h1>
       {banner}
       {showUpload && <section className="panel upload"><h2>{wording.add}</h2><form onSubmit={upload}><label>{wording.select}<input type="file" accept="application/pdf,image/jpeg,image/png" disabled={busy} onChange={event => { const selected = event.target.files?.[0]; if (selected) { setFile(selected); uploadKey.current = '' } }} /></label>{file && <div className="draft-preview"><strong>{file.name}</strong>{preview && (file.type === 'application/pdf' ? <object data={preview} type="application/pdf" aria-label={file.name}><a href={preview} target="_blank" rel="noreferrer">{file.name}</a></object> : <img src={preview} alt={file.name} />)}<p>{wording.shop} · {wording.sandbox}</p><p>{language === 'mr' ? 'पात्र बिलाचे चाचणी देयक आपोआप होऊ शकते.' : 'Submitting starts verification. An eligible bill can be paid automatically in the sandbox.'}</p></div>}<div className="actions"><button className="primary" disabled={!file || busy}>{busy ? wording.uploading : wording.upload}</button><button type="button" disabled={busy} onClick={() => setShowUpload(false)}>{wording.cancel}</button></div></form></section>}
       {!detail && (view === 'overview' || view === 'budget') && budget && <section className="metrics" aria-label={wording.budget}>
-        <div className="balance"><div className="metric-label">{wording.available}</div><strong>{rupees(budget.remainingPaise)}</strong><div className="track"><span style={{ width: usage + '%' }} /></div><div className="balance-meta"><span>{usage}%</span><span>{rupees(budget.limitPaise)} · {wording.limit}</span></div></div>
+        <div className="balance"><div className="metric-label">{wording.available}</div><strong>{rupees(budget.remainingPaise)}</strong><div className="track"><span style={{ width: usage + '%' }} /></div><div className="balance-meta"><span>{usage}% {language === 'mr' ? 'खर्च' : 'spent'}</span><span>{rupees(budget.limitPaise)} · {wording.limit}</span></div></div>
         <div className="phone-metrics">
           <span>{wording.spent} · {rupees(budget.spentPaise)}</span>
-          <span>{budget.weekStart} – {new Date(Date.parse(budget.weekEndExclusive) - 86400000).toISOString().slice(0, 10)}</span>
+          <span>{weekDates}</span>
           <span>{wording.reserved} · {rupees(budget.reservedPaise)}</span>
         </div>
-        <div className="metric"><span className="metric-icon" aria-hidden="true">↗</span><div className="metric-label">{wording.spent}</div><strong>{rupees(budget.spentPaise)}</strong><span>{budget.weekStart} – {new Date(Date.parse(budget.weekEndExclusive) - 86400000).toISOString().slice(0, 10)}</span></div>
-        <div className="metric"><span className="metric-icon orange" aria-hidden="true">{view === 'budget' ? '◫' : '◷'}</span><div className="metric-label">{view === 'budget' ? wording.reserved : wording.review}</div><strong>{view === 'budget' ? rupees(budget.reservedPaise) : held}</strong>{view !== 'budget' && <button className="link" onClick={() => selectTab('review')}>{wording.review} →</button>}</div>
+        <div className="metric"><div className="metric-label">{wording.spent}</div><strong>{rupees(budget.spentPaise)}</strong></div>
+        <div className="metric"><div className="metric-label">{view === 'budget' ? wording.reserved : wording.review}</div><strong>{view === 'budget' ? rupees(budget.reservedPaise) : held}</strong>{view !== 'budget' && <button className="link" onClick={() => selectTab('review')}>{language === 'mr' ? 'बिले पहा' : 'View bills'} →</button>}</div>
       </section>}
       {!detail && (view === 'overview' || view === 'bills') && <div className="phone-shortcuts">
         {view === 'overview' && <button onClick={() => selectTab('budget')}>{wording.budget}</button>}
@@ -318,7 +321,7 @@ export default function Workspace() {
         <div className="filters"><input aria-label={wording.search} placeholder={wording.search} value={search} onChange={event => setSearch(event.target.value)} />
         {view !== 'review' && <select aria-label={wording.status} value={filter} onChange={event => setFilter(event.target.value)}><option value="">{wording.all}</option>{Object.keys(statuses).map(name => <option key={name} value={name}>{stateLabel(name)}</option>)}</select>}</div>
         <div className="table-scroll"><table><thead><tr><th>{wording.supplier}</th><th>{wording.status}</th><th className="amount">{wording.amount}</th></tr></thead><tbody>
-          {records.map(bill => <tr key={bill.id}><td><button className="supplier-button" onClick={() => openBill(bill.id)}><span className="avatar" aria-hidden="true">{(bill.supplierName ?? '?').split(' ').slice(0, 2).map(word => word[0]).join('')}</span><span><strong>{bill.supplierName ?? wording.unknown}</strong><small>{bill.invoiceNumber ?? bill.id.slice(0, 8)}</small></span></button></td><td>{status(bill)}</td><td className="amount">{bill.amountPaise === null ? '—' : rupees(bill.amountPaise)}</td></tr>)}
+          {records.map(bill => <tr key={bill.id}><td><button className="supplier-button" onClick={() => openBill(bill.id)}><span><strong>{bill.supplierName ?? wording.unknown}</strong><small>{bill.invoiceNumber ?? bill.id.slice(0, 8)}</small></span></button></td><td>{status(bill)}</td><td className="amount">{bill.amountPaise === null ? '—' : rupees(bill.amountPaise)}</td></tr>)}
         </tbody></table></div>
         {!records.length && <p className="empty">{wording.empty}</p>}
         {cursor && <button className="more" onClick={more}>{wording.more}</button>}
