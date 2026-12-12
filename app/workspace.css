@@ -434,7 +434,6 @@ h2 {
   background: #fff1c7;
   border-radius: 8px;
   border-bottom-color: transparent;
-  box-shadow: inset 4px 0 #ffb600;
 }
 .symbol {
   display: grid;
@@ -1568,7 +1567,6 @@ html {
   .bill-row[aria-pressed='true'] {
     border-radius: 0;
     background: none;
-    box-shadow: none;
     border-color: var(--line);
   }
   .bill-row[aria-pressed='true'] .symbol {
