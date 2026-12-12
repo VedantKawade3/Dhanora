@@ -11,7 +11,9 @@
     "start": "next start",
     "seed": "node scripts/seed.mjs",
     "test": "node --test scripts/sandbox.test.mjs",
+    "test:browser": "node --test scripts/browser.test.mjs",
     "test:http": "node --test scripts/http.test.mjs",
+    "test:evaluation": "node --test scripts/evaluation.test.mjs",
     "evaluate": "node scripts/evaluate.mjs"
   },
   "dependencies": {
@@ -24,6 +26,7 @@
     "@types/node": "^24",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "playwright-core": "1.65.2",
     "typescript": "^5.9"
   }
 }

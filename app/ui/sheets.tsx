@@ -88,7 +88,7 @@ export function BillDetailSheet({
   setNote: (val: string) => void
   busy: boolean
   onClose: () => void
-  onReview: (action: 'approve' | 'reject') => void
+  onReview: (action: 'approve' | 'reject' | 'clarify', answer?: string) => void
   onOpenBill: (id: string) => void
   onRefreshBill: (id: string) => void
   onCopyReceipt: (id: string) => void
@@ -96,6 +96,7 @@ export function BillDetailSheet({
   const wording = copy[lang]
   const isMobile = useIsMobile()
   const reduced = useReducedMotion()
+  const [answer, setAnswer] = useState('')
   const [showActivity, setShowActivity] = useState(false)
   const [confirmAction, setConfirmAction] = useState<'approve' | 'reject' | null>(null)
   const sheetRef = useRef<HTMLElement>(null)
@@ -119,6 +120,7 @@ export function BillDetailSheet({
     }
   }, [onClose, confirmAction])
 
+  useEffect(() => { setAnswer('') }, [detail.invoice.version])
   const inv = detail.invoice
   const verifiedSupplier = suppliers.find(s => s.id === inv.supplierId)
   const segments = checksToSegments(detail.checks)
@@ -245,6 +247,26 @@ export function BillDetailSheet({
                 {wording.refresh}
               </button>
             </div>
+          )}
+
+          {detail.investigation && (
+            <section className="tile">
+              <h3>{lang === 'mr' ? 'बिलाची तपासणी' : 'Invoice investigation'}</h3>
+              {detail.investigation.steps.map((step, index) => <p key={index}>{step}</p>)}
+              {detail.investigation.evidence.map(item => <p key={item.field}>{item.field} · “{item.quote}”</p>)}
+              {inv.status === 'held' && detail.investigation.question && (
+                <div>
+                  <p>{lang === 'mr' ? detail.investigation.questionMr ?? detail.investigation.question : detail.investigation.question}</p>
+                  {detail.investigation.answerField && (
+                    <form onSubmit={e => { e.preventDefault(); onReview('clarify', answer.trim()) }}>
+                      <input className="textarea" value={answer} onChange={e => setAnswer(e.target.value)}
+                        aria-label={detail.investigation.question} maxLength={100} required />
+                      <button className="btn btn-glass" disabled={busy || !answer.trim()}>{lang === 'mr' ? 'उत्तर तपासा' : 'Check answer'}</button>
+                    </form>
+                  )}
+                </div>
+              )}
+            </section>
           )}
 
           {/* Account comparison for payee_changed */}

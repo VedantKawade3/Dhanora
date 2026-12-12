@@ -256,10 +256,10 @@ export default function Workspace() {
     }
   }
 
-  async function review(action: 'approve' | 'reject') {
+  async function review(action: 'approve' | 'reject' | 'clarify', answer?: string) {
     if (!detail || !csrf || busy) return
     const bill = detail.invoice
-    const body = JSON.stringify({ action, expectedVersion: bill.version, note })
+    const body = JSON.stringify({ action, expectedVersion: bill.version, note: answer ?? note })
     const signature = bill.id + body
     if (reviewKey.current.signature !== signature) {
       reviewKey.current = { signature, key: crypto.randomUUID() }
@@ -267,7 +267,7 @@ export default function Workspace() {
     setBusy(true)
     setError('')
     try {
-      await request<Detail>('/api/v1/invoices/' + encodeURIComponent(bill.id) + '/review', {
+      const result = await request<Detail>('/api/v1/invoices/' + encodeURIComponent(bill.id) + '/review', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -277,8 +277,8 @@ export default function Workspace() {
         body
       })
       setNote('')
-      setDetail(null)
-      showToast(action === 'approve' ? wording.toastApproved : wording.toastRejected)
+      setDetail(action === 'clarify' ? result : null)
+      if (action !== 'clarify') showToast(action === 'approve' ? wording.toastApproved : wording.toastRejected)
       await refresh()
     } catch (issue) {
       if (issue instanceof RequestError && issue.code === 'stale_review') await openBill(bill.id)
