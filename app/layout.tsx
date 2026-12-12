@@ -12,14 +12,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <head>
         <link
           rel="preload"
-          href="/fonts/mona-sans-latin-standard-normal.woff2"
+          href="/fonts/geist.woff2"
           as="font"
           type="font/woff2"
           crossOrigin="anonymous"
         />
       </head>
       <body>
-        <div className="aurora" aria-hidden="true" />
         {children}
       </body>
     </html>

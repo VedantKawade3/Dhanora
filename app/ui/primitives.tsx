@@ -1,16 +1,25 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
 import {
+  Budget,
+  copy,
   Lang,
+  rupeesPlain,
   SegmentState,
   checkTitlesEn,
   evidenceMr,
   formatNumberOnly,
   statuses
 } from './copy'
-import { IconCheck, IconClose, IconPause } from './icons'
+import {
+  Ban,
+  Check as IconCheck,
+  CircleCheck,
+  Clock3,
+  Pause as IconPause,
+  X as IconClose
+} from 'lucide-react'
 
 export const ease = [0.22, 1, 0.36, 1] as const
 export const spring = { type: 'spring' as const, stiffness: 380, damping: 34, mass: 1 }
@@ -24,7 +33,8 @@ export function MoneyAmount({
   size?: 'xl' | 'l' | 'm'
   className?: string
 }) {
-  if (paise === null || paise === undefined) return <span className={`money money-${size} ${className}`}>—</span>
+  if (paise === null || paise === undefined)
+    return <span className={`money money-${size} ${className}`}>—</span>
   return (
     <span className={`money money-${size} num ${className}`}>
       <span className="cur">₹</span>
@@ -33,51 +43,83 @@ export function MoneyAmount({
   )
 }
 
-export function AnimatedMoney({
-  paise,
-  animateOnMount,
-  size = 'xl'
-}: {
-  paise: number
-  animateOnMount: boolean
-  size?: 'xl' | 'l' | 'm'
-}) {
+const budgetSteps = 5
+
+function stepWidth(fraction: number, index: number) {
+  return Math.min(1, Math.max(0, fraction * budgetSteps - index)) * 100 + '%'
+}
+
+export function BudgetMeter({ budget, lang }: { budget: Budget; lang: Lang }) {
   const reduced = useReducedMotion()
-  const [display, setDisplay] = useState(animateOnMount && !reduced ? 0 : paise)
-  const prevRef = useRef(animateOnMount && !reduced ? 0 : paise)
-
-  useEffect(() => {
-    if (reduced) {
-      setDisplay(paise)
-      prevRef.current = paise
-      return
-    }
-    const startVal = prevRef.current
-    if (startVal === paise) {
-      setDisplay(paise)
-      return
-    }
-    const duration = 600
-    const start = performance.now()
-    let raf = 0
-    const tick = (now: number) => {
-      const t = Math.min(1, (now - start) / duration)
-      const eased = 1 - Math.pow(1 - t, 3)
-      setDisplay(Math.round(startVal + (paise - startVal) * eased))
-      if (t < 1) raf = requestAnimationFrame(tick)
-      else prevRef.current = paise
-    }
-    raf = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(raf)
-  }, [paise, reduced])
-
-  return <MoneyAmount paise={display} size={size} />
+  const mr = lang === 'mr'
+  const { spentPaise, reservedPaise, limitPaise } = budget
+  const fraction = (value: number) => (limitPaise > 0 ? Math.min(1, Math.max(0, value / limitPaise)) : 0)
+  const paid = fraction(spentPaise)
+  const used = fraction(spentPaise + reservedPaise)
+  const percentage = Math.round(used * 100)
+  const amountLabel = rupeesPlain(spentPaise) + (mr ? ' दिले' : ' paid')
+  const reservedLabel = reservedPaise ? ', ' + rupeesPlain(reservedPaise) + (mr ? ' राखीव' : ' reserved') : ''
+  const limitLabel = rupeesPlain(limitPaise) + (mr ? ' मर्यादा' : ' limit')
+  return (
+    <div className="meter">
+      <div className="meter-heading">
+        <b>{copy[lang].budget}</b>
+        <span>
+          {percentage}% {mr ? 'वापरले' : 'used'}
+        </span>
+      </div>
+      <div
+        role="meter"
+        aria-label={copy[lang].budget}
+        aria-valuenow={percentage}
+        aria-valuetext={amountLabel + reservedLabel + ', ' + limitLabel}
+        aria-valuemin={0}
+        aria-valuemax={100}
+      >
+        {Array.from({ length: budgetSteps }, (_, index) => {
+          const transition = reduced ? { duration: 0 } : { duration: 0.24, delay: index * 0.06, ease }
+          const initial = reduced ? false : { width: '0%' }
+          return (
+            <span key={index} className="budget-step" aria-hidden="true">
+              {reservedPaise > 0 && (
+                <motion.span
+                  className="budget-reserved"
+                  initial={initial}
+                  animate={{ width: stepWidth(used, index) }}
+                  transition={transition}
+                />
+              )}
+              <motion.span
+                className={paid * budgetSteps < index + 1 ? 'budget-paid partial' : 'budget-paid'}
+                initial={initial}
+                animate={{ width: stepWidth(paid, index) }}
+                transition={transition}
+              />
+            </span>
+          )
+        })}
+      </div>
+      <div className="meter-labels">
+        <span>
+          <MoneyAmount paise={spentPaise} /> {mr ? copy[lang].paidShort : 'paid'}
+        </span>
+        <span>
+          <MoneyAmount paise={limitPaise} /> {mr ? 'मर्यादा' : 'limit'}
+        </span>
+      </div>
+      {reservedPaise > 0 && (
+        <div className="reserved">
+          {copy[lang].reserved} <MoneyAmount paise={reservedPaise} />
+        </div>
+      )}
+    </div>
+  )
 }
 
 export function StatusChip({ status, lang }: { status: string; lang: Lang }) {
   const label = statuses[status]?.[lang === 'mr' ? 1 : 0] ?? status
   const icon =
-    status === 'paid' ? <IconCheck /> : status === 'held' ? <IconPause /> : <IconClose />
+    status === 'paid' ? <CircleCheck /> : ['held', 'processing'].includes(status) ? <Clock3 /> : <Ban />
   return (
     <span className={`chip ${status}`}>
       {icon}
@@ -87,10 +129,10 @@ export function StatusChip({ status, lang }: { status: string; lang: Lang }) {
 }
 
 export function trailAriaLabel(segments: SegmentState[], lang: Lang): string {
-  const passed = segments.filter(s => s === 'pass').length
-  const held = segments.findIndex(s => s === 'hold')
-  const failed = segments.findIndex(s => s === 'fail')
-  const skipped = segments.filter(s => s === 'skip' || s === 'wait').length
+  const passed = segments.filter((s) => s === 'pass').length
+  const held = segments.findIndex((s) => s === 'hold')
+  const failed = segments.findIndex((s) => s === 'fail')
+  const skipped = segments.filter((s) => s === 'skip' || s === 'wait').length
   if (lang === 'mr') {
     if (held >= 0) return `तपासण्या: ${passed} पूर्ण, टप्पा ${held + 1} वर थांबवले`
     if (failed >= 0) return `तपासण्या: ${passed} पूर्ण, टप्पा ${failed + 1} वर नाकारले`
@@ -119,10 +161,7 @@ export function CheckTrail({
   return (
     <span className={`trail${lg ? ' lg' : ''}`} aria-label={label}>
       {segments.map((seg, i) => {
-        const cls = [
-          seg === 'pass' ? '' : seg,
-          pulse && (seg === 'hold' || seg === 'fail') ? 'pulse' : ''
-        ]
+        const cls = [seg === 'pass' ? '' : seg, pulse && (seg === 'hold' || seg === 'fail') ? 'pulse' : '']
           .filter(Boolean)
           .join(' ')
         if (stagger && !reduced) {
@@ -132,7 +171,7 @@ export function CheckTrail({
               className={cls}
               initial={{ opacity: 0.2, scaleX: 0.6 }}
               animate={{ opacity: 1, scaleX: 1 }}
-              transition={{ duration: 0.18, delay: i * 0.09, ease }}
+              transition={{ duration: 0.18, delay: i * 0.035, ease }}
             />
           )
         }
@@ -152,11 +191,24 @@ export function CheckStepper({
   stagger?: boolean
 }) {
   const reduced = useReducedMotion()
-  const skipped = checks.filter(c => c.outcome === 'skipped')
-  const active = checks.filter(c => c.outcome !== 'skipped')
+  const skipped = checks.filter((c) => c.outcome === 'skipped')
+  const active = checks.filter((c) => c.outcome !== 'skipped')
 
   const getTitle = (check: { code: string; outcome: string; explanation: string }) => {
-    if (lang === 'mr') return evidenceMr[check.code] ?? check.explanation
+    if (check.outcome === 'run' || check.outcome === 'wait') {
+      const tasks: Record<string, [string, string]> = {
+        extraction: ['Read bill details', 'बिलाची माहिती'],
+        supplier: ['Verify supplier', 'पुरवठादार'],
+        duplicate: ['Check for duplicates', 'दुबार बिल'],
+        destination: ['Verify account', 'बँक खाते'],
+        purchase_order: ['Match order', 'खरेदी आदेश'],
+        permission: ['Check permission', 'परवानगी'],
+        budget: ['Check budget', 'साप्ताहिक मर्यादा']
+      }
+      return tasks[check.code]?.[lang === 'mr' ? 1 : 0] ?? check.code
+    }
+    if (lang === 'mr')
+      return evidenceMr[check.outcome === 'pass' ? check.code : check.outcome] ?? check.explanation
     const entry = checkTitlesEn[check.code]
     if (!entry) return check.explanation
     if (check.outcome === 'pass') return entry.pass
@@ -171,12 +223,12 @@ export function CheckStepper({
           check.outcome === 'pass'
             ? ''
             : check.outcome === 'hold'
-            ? 'hold'
-            : check.outcome === 'run'
-            ? 'run'
-            : check.outcome === 'wait'
-            ? 'wait'
-            : 'fail'
+              ? 'hold'
+              : check.outcome === 'run'
+                ? 'run'
+                : check.outcome === 'wait'
+                  ? 'wait'
+                  : 'fail'
         const showDetail = check.outcome !== 'pass'
         const content = (
           <>
@@ -187,9 +239,7 @@ export function CheckStepper({
             </span>
             <div>
               <div className="st">{getTitle(check)}</div>
-              {showDetail && check.explanation && (
-                <div className="sd">{check.explanation}</div>
-              )}
+              {showDetail && check.explanation && <div className="sd">{check.explanation}</div>}
             </div>
           </>
         )
@@ -200,7 +250,7 @@ export function CheckStepper({
               className={cls}
               initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.2, delay: i * 0.09, ease }}
+              transition={{ duration: 0.2, delay: i * 0.035, ease }}
             >
               {content}
             </motion.li>
@@ -239,17 +289,19 @@ export function SegmentedControl({
   options,
   value,
   onChange,
+  label,
   layoutId = 'seg-pill'
 }: {
   options: { value: string; label: string; count: number }[]
   value: string
   onChange: (val: string) => void
+  label: string
   layoutId?: string
 }) {
   const reduced = useReducedMotion()
   return (
-    <div className="seg" role="tablist">
-      {options.map(opt => {
+    <div className="seg" role="tablist" aria-label={label}>
+      {options.map((opt) => {
         const active = opt.value === value
         return (
           <button
@@ -257,6 +309,21 @@ export function SegmentedControl({
             type="button"
             role="tab"
             aria-selected={active}
+            tabIndex={active ? 0 : -1}
+            onKeyDown={(event) => {
+              const tabs = Array.from(event.currentTarget.parentElement!.querySelectorAll('button'))
+              const index = tabs.indexOf(event.currentTarget)
+              const next = {
+                ArrowRight: (index + 1) % tabs.length,
+                ArrowLeft: (index - 1 + tabs.length) % tabs.length,
+                Home: 0,
+                End: tabs.length - 1
+              }[event.key]
+              if (next === undefined) return
+              event.preventDefault()
+              tabs[next].focus()
+              onChange(options[next].value)
+            }}
             className={`seg-btn${active ? ' on' : ''}`}
             onClick={() => onChange(opt.value)}
           >
@@ -268,7 +335,7 @@ export function SegmentedControl({
               />
             )}
             <span>{opt.label}</span>
-            <b>{opt.count}</b>
+            {(!opt.value || opt.value === 'held') && <b>{opt.count}</b>}
           </button>
         )
       })}
