@@ -30,6 +30,8 @@ npm run build
 npm run test:http
 ```
 
+For the owner workflow in desktop and phone Chromium, install the test browser once with `npx playwright-core install chromium` and run `npm run test:browser` after the production build. Set `CHROMIUM_PATH` to use an existing Chromium binary. With English, Hindi and Marathi Tesseract data installed, `npm run test:evaluation` checks each labelled document’s amount, order, decision and receipt.
+
 The service tests cover the six verified fixtures, private originals, reservations after reopening SQLite, payment and review retries, a stale review, unauthorised merchant access, competing payments, bank-detail mismatches, and an unfamiliar PDF. The HTTP test starts an isolated production server and proves that bearer and cookie clients see the same uploaded bills, budget and owner actions. Test commands run with synthetic documents.
 
 The default extractor checks packaged sample hashes and then tries Poppler text or Tesseract OCR for unfamiliar uploads. `DHANORA_EXTRACTOR=fixture` disables real reads, while `DHANORA_EXTRACTOR=document` reads every document normally. `DHANORA_OCR_LANG=eng+hin+mar` enables those Tesseract languages if their trained data is installed. Uncertain fields hold the bill for review. The document reader supports the supplied labelled layouts. Order matching compares supplier, order reference and total. Item-level reconciliation across arbitrary supplier formats remains future work.
@@ -45,3 +47,18 @@ The six-bill acceptance baseline is two paid, two held, two blocked, ₹32,500 p
 ## RP-1 evaluation
 
 A separate [seven-document synthetic evaluation](fixtures/dhanora/evaluation/) exercises Marathi OCR, Hindi PDF text and English documents without the fixture adapter. It includes a blank manual-review sheet and a comparison command.
+
+## Local invoice investigation
+
+Upload a new synthetic bill from the web workspace or the connected Android app. Dhanora first reads PDF text or uses Tesseract. Missing fields trigger a second reading. It can deskew a photograph with ImageMagick or compare a rendered PDF page with its text layer. When a date or order reference is missing, the bill detail asks the owner for the printed value. An answer resumes the same bill, reruns the checks, and requires separate owner approval for an eligible payment. Missing financial details or conflicting readings require clearer evidence.
+
+For local multimodal inference, run a vision-capable Ollama server on the **backend computer** and install a vision model supported by that server. For example, after installing Ollama, use `ollama pull qwen2.5vl:3b`. Model installation requires access to the model registry. In the backend's `.env.local`, set:
+
+```dotenv
+DHANORA_VISION_MODEL=qwen2.5vl:3b
+DHANORA_VISION_BASE_URL=http://127.0.0.1:11434/v1
+```
+
+Restart the backend. In the default auto mode, configuring a model sends uploads through document inspection, including demo files. The model receives the page image and observed document text over loopback. It can request one additional OCR pass, submit fields with source quotes or flag an unreadable field. The invoice detail records the investigation. Only source-grounded proposed values enter policy checks. A value supplied by the model requires separate owner approval for an eligible payment. A model outage falls back to local document tools and is recorded in the investigation.
+
+Run `node --env-file=.env.local scripts/check-local-vision.mjs` to check inference against the local model with a synthetic invoice in a temporary database. It fails unless a model actually responds and supplies the expected grounded order reference. The ordinary service suite includes a separate protocol test using a test double, a rotated Shinde photo and a same-bill owner clarification.
