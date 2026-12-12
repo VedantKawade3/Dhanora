@@ -26,6 +26,7 @@ import {
 } from 'lucide-react'
 import { BrandLogo, Storefront, SupplierIcon } from './ui/icons'
 import { BudgetMeter, MoneyAmount, SegmentedControl, StatusChip, ease } from './ui/primitives'
+import { useSwipe } from './ui/use-swipe'
 import { BillDetailSheet, UploadModal } from './ui/sheets'
 
 class RequestError extends Error {
@@ -47,6 +48,9 @@ async function request<T>(url: string, settings?: RequestInit): Promise<T> {
 }
 
 const navigation: View[] = ['overview', 'bills', 'review', 'suppliers', 'budget']
+
+const dock = ['overview', 'bills', 'upload', 'suppliers', 'budget'] as const
+const pages = dock.filter((item) => item !== 'upload')
 
 export default function Workspace() {
   const [language, setLanguage] = useState<Lang>('en')
@@ -312,6 +316,15 @@ export default function Workspace() {
     setError('')
   }
 
+  const activePage = view === 'review' ? 'bills' : view
+  const swipe = useSwipe({
+    enabled: ready && !!csrf && !detail && !showUpload && !settings && !busy,
+    reduced: !!reduced,
+    index: pages.indexOf(activePage),
+    count: pages.length,
+    select: (index) => selectTab(pages[index])
+  })
+
   const signOut = async () => {
     try {
       await request('/api/session', { method: 'DELETE' })
@@ -529,7 +542,7 @@ export default function Workspace() {
           </button>
         </div>
       )}
-      <main>
+      <motion.main className="workspace" {...swipe}>
         {(view === 'overview' || view === 'budget') && budget && (
           <section className="gold">
             <div className="wrap banner">
@@ -759,18 +772,17 @@ export default function Workspace() {
             </div>
           )}
         </motion.div>
-      </main>
+      </motion.main>
       <footer>
         <ShieldCheck />
         {wording.sandboxPill}
       </footer>
       <nav className="dock" aria-label={wording.title}>
-        {(['overview', 'bills', 'upload', 'suppliers', 'budget'] as const).map((name) => {
+        {dock.map((name) => {
           if (name === 'upload')
             return (
               <button className="phone-add" disabled={busy} key={name} onClick={openUpload}>
-                <Plus className="raised-add" />
-                <FilePlus2 className="inline-add" />
+                <FilePlus2 />
                 {wording.addMobile}
               </button>
             )
@@ -778,10 +790,10 @@ export default function Workspace() {
           return (
             <button
               key={name}
-              aria-current={view === name ? 'page' : undefined}
+              aria-current={activePage === name ? 'page' : undefined}
               onClick={() => selectTab(name)}
             >
-              {view === name && (
+              {activePage === name && (
                 <motion.span
                   className="nav-mark"
                   layoutId={reduced ? undefined : 'mobile-page'}
