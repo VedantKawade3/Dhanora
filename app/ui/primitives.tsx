@@ -56,6 +56,7 @@ export function BudgetMeter({ budget, lang }: { budget: Budget; lang: Lang }) {
   const amountLabel = rupeesPlain(spentPaise) + (mr ? ' दिले' : ' paid')
   const reservedLabel = reservedPaise ? ', ' + rupeesPlain(reservedPaise) + (mr ? ' राखीव' : ' reserved') : ''
   const limitLabel = rupeesPlain(limitPaise) + (mr ? ' मर्यादा' : ' limit')
+  const transition = { duration: reduced ? 0 : 0.52, ease }
   const fill = (ratio: number, color: string) => (
     <motion.rect
       width="400"
@@ -64,7 +65,7 @@ export function BudgetMeter({ budget, lang }: { budget: Budget; lang: Lang }) {
       style={{ originX: 0 }}
       initial={reduced ? false : { scaleX: 0 }}
       animate={{ scaleX: ratio }}
-      transition={{ duration: reduced ? 0 : 0.52, ease }}
+      transition={transition}
     />
   )
   return (
@@ -93,11 +94,18 @@ export function BudgetMeter({ budget, lang }: { budget: Budget; lang: Lang }) {
             </mask>
           </defs>
           <g mask={'url(#' + id + ')'}>
-            <rect width="400" height="24" fill="#fff5d9" />
+            <rect className="meter-track" width="400" height="24" fill="#fff5d9" />
             {reservedPaise > 0 && fill(used, '#995014')}
             {fill(fraction(spentPaise), 'currentColor')}
           </g>
         </svg>
+        <motion.span
+          aria-hidden="true"
+          className="budget-point"
+          initial={reduced ? false : { left: '0%' }}
+          animate={{ left: used * 100 + '%' }}
+          transition={transition}
+        />
       </div>
       <div className="meter-labels">
         <span>
