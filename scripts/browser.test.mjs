@@ -115,6 +115,7 @@ test('the overview previews held bills on desktop and opens them on demand on a 
     await page.getByRole('searchbox').press('Escape')
     const meter = page.getByRole('meter', { name: 'Weekly budget' })
     assert.equal(await meter.getAttribute('aria-valuenow'), '0')
+    assert.equal(await meter.locator('.budget-step').count(), 5)
     await page.getByRole('tab', { name: 'All bills' }).press('ArrowRight')
     assert.equal(await page.getByRole('tab', { name: 'Needs review' }).getAttribute('aria-selected'), 'true')
     await row.waitFor()

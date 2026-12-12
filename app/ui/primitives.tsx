@@ -1,6 +1,5 @@
 'use client'
 
-import { useId } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
 import {
   Budget,
@@ -44,30 +43,23 @@ export function MoneyAmount({
   )
 }
 
-// The mask stays fixed as the fill animates, so the divisions never change size.
+const budgetSteps = 5
+
+function stepWidth(fraction: number, index: number) {
+  return Math.min(1, Math.max(0, fraction * budgetSteps - index)) * 100 + '%'
+}
+
 export function BudgetMeter({ budget, lang }: { budget: Budget; lang: Lang }) {
-  const id = useId()
   const reduced = useReducedMotion()
   const mr = lang === 'mr'
   const { spentPaise, reservedPaise, limitPaise } = budget
   const fraction = (value: number) => (limitPaise > 0 ? Math.min(1, Math.max(0, value / limitPaise)) : 0)
+  const paid = fraction(spentPaise)
   const used = fraction(spentPaise + reservedPaise)
   const percentage = Math.round(used * 100)
   const amountLabel = rupeesPlain(spentPaise) + (mr ? ' दिले' : ' paid')
   const reservedLabel = reservedPaise ? ', ' + rupeesPlain(reservedPaise) + (mr ? ' राखीव' : ' reserved') : ''
   const limitLabel = rupeesPlain(limitPaise) + (mr ? ' मर्यादा' : ' limit')
-  const transition = { duration: reduced ? 0 : 0.52, ease }
-  const fill = (ratio: number, color: string) => (
-    <motion.rect
-      width="400"
-      height="24"
-      fill={color}
-      style={{ originX: 0 }}
-      initial={reduced ? false : { scaleX: 0 }}
-      animate={{ scaleX: ratio }}
-      transition={transition}
-    />
-  )
   return (
     <div className="meter">
       <div className="meter-heading">
@@ -84,28 +76,28 @@ export function BudgetMeter({ budget, lang }: { budget: Budget; lang: Lang }) {
         aria-valuemin={0}
         aria-valuemax={100}
       >
-        <svg viewBox="0 0 400 24" preserveAspectRatio="none" aria-hidden="true">
-          <defs>
-            <pattern id={id + '-tick'} width="10" height="24" patternUnits="userSpaceOnUse">
-              <rect width="7" height="24" rx="2.5" fill="white" />
-            </pattern>
-            <mask id={id}>
-              <rect width="400" height="24" fill={'url(#' + id + '-tick)'} />
-            </mask>
-          </defs>
-          <g mask={'url(#' + id + ')'}>
-            <rect className="meter-track" width="400" height="24" fill="#fff5d9" />
-            {reservedPaise > 0 && fill(used, '#995014')}
-            {fill(fraction(spentPaise), 'currentColor')}
-          </g>
-        </svg>
-        <motion.span
-          aria-hidden="true"
-          className="budget-point"
-          initial={reduced ? false : { left: '0%' }}
-          animate={{ left: used * 100 + '%' }}
-          transition={transition}
-        />
+        {Array.from({ length: budgetSteps }, (_, index) => {
+          const transition = reduced ? { duration: 0 } : { duration: 0.24, delay: index * 0.06, ease }
+          const initial = reduced ? false : { width: '0%' }
+          return (
+            <span key={index} className="budget-step" aria-hidden="true">
+              {reservedPaise > 0 && (
+                <motion.span
+                  className="budget-reserved"
+                  initial={initial}
+                  animate={{ width: stepWidth(used, index) }}
+                  transition={transition}
+                />
+              )}
+              <motion.span
+                className={paid * budgetSteps < index + 1 ? 'budget-paid partial' : 'budget-paid'}
+                initial={initial}
+                animate={{ width: stepWidth(paid, index) }}
+                transition={transition}
+              />
+            </span>
+          )
+        })}
       </div>
       <div className="meter-labels">
         <span>
