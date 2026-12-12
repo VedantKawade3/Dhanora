@@ -2,15 +2,15 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
+import { Lang, SegmentState, checkTitlesEn, evidenceMr, formatNumberOnly, statuses } from './copy'
 import {
-  Lang,
-  SegmentState,
-  checkTitlesEn,
-  evidenceMr,
-  formatNumberOnly,
-  statuses
-} from './copy'
-import { IconCheck, IconClose, IconPause } from './icons'
+  Ban,
+  Check as IconCheck,
+  CircleCheck,
+  Clock3,
+  Pause as IconPause,
+  X as IconClose
+} from 'lucide-react'
 
 export const ease = [0.22, 1, 0.36, 1] as const
 export const spring = { type: 'spring' as const, stiffness: 380, damping: 34, mass: 1 }
@@ -24,7 +24,8 @@ export function MoneyAmount({
   size?: 'xl' | 'l' | 'm'
   className?: string
 }) {
-  if (paise === null || paise === undefined) return <span className={`money money-${size} ${className}`}>—</span>
+  if (paise === null || paise === undefined)
+    return <span className={`money money-${size} ${className}`}>—</span>
   return (
     <span className={`money money-${size} num ${className}`}>
       <span className="cur">₹</span>
@@ -77,7 +78,7 @@ export function AnimatedMoney({
 export function StatusChip({ status, lang }: { status: string; lang: Lang }) {
   const label = statuses[status]?.[lang === 'mr' ? 1 : 0] ?? status
   const icon =
-    status === 'paid' ? <IconCheck /> : status === 'held' ? <IconPause /> : <IconClose />
+    status === 'paid' ? <CircleCheck /> : ['held', 'processing'].includes(status) ? <Clock3 /> : <Ban />
   return (
     <span className={`chip ${status}`}>
       {icon}
@@ -87,10 +88,10 @@ export function StatusChip({ status, lang }: { status: string; lang: Lang }) {
 }
 
 export function trailAriaLabel(segments: SegmentState[], lang: Lang): string {
-  const passed = segments.filter(s => s === 'pass').length
-  const held = segments.findIndex(s => s === 'hold')
-  const failed = segments.findIndex(s => s === 'fail')
-  const skipped = segments.filter(s => s === 'skip' || s === 'wait').length
+  const passed = segments.filter((s) => s === 'pass').length
+  const held = segments.findIndex((s) => s === 'hold')
+  const failed = segments.findIndex((s) => s === 'fail')
+  const skipped = segments.filter((s) => s === 'skip' || s === 'wait').length
   if (lang === 'mr') {
     if (held >= 0) return `तपासण्या: ${passed} पूर्ण, टप्पा ${held + 1} वर थांबवले`
     if (failed >= 0) return `तपासण्या: ${passed} पूर्ण, टप्पा ${failed + 1} वर नाकारले`
@@ -119,10 +120,7 @@ export function CheckTrail({
   return (
     <span className={`trail${lg ? ' lg' : ''}`} aria-label={label}>
       {segments.map((seg, i) => {
-        const cls = [
-          seg === 'pass' ? '' : seg,
-          pulse && (seg === 'hold' || seg === 'fail') ? 'pulse' : ''
-        ]
+        const cls = [seg === 'pass' ? '' : seg, pulse && (seg === 'hold' || seg === 'fail') ? 'pulse' : '']
           .filter(Boolean)
           .join(' ')
         if (stagger && !reduced) {
@@ -152,11 +150,24 @@ export function CheckStepper({
   stagger?: boolean
 }) {
   const reduced = useReducedMotion()
-  const skipped = checks.filter(c => c.outcome === 'skipped')
-  const active = checks.filter(c => c.outcome !== 'skipped')
+  const skipped = checks.filter((c) => c.outcome === 'skipped')
+  const active = checks.filter((c) => c.outcome !== 'skipped')
 
   const getTitle = (check: { code: string; outcome: string; explanation: string }) => {
-    if (lang === 'mr') return evidenceMr[check.code] ?? check.explanation
+    if (check.outcome === 'run' || check.outcome === 'wait') {
+      const tasks: Record<string, [string, string]> = {
+        extraction: ['Read bill details', 'बिलाची माहिती'],
+        supplier: ['Verify supplier', 'पुरवठादार'],
+        duplicate: ['Check for duplicates', 'दुबार बिल'],
+        destination: ['Verify account', 'बँक खाते'],
+        purchase_order: ['Match order', 'खरेदी आदेश'],
+        permission: ['Check permission', 'परवानगी'],
+        budget: ['Check budget', 'साप्ताहिक मर्यादा']
+      }
+      return tasks[check.code]?.[lang === 'mr' ? 1 : 0] ?? check.code
+    }
+    if (lang === 'mr')
+      return evidenceMr[check.outcome === 'pass' ? check.code : check.outcome] ?? check.explanation
     const entry = checkTitlesEn[check.code]
     if (!entry) return check.explanation
     if (check.outcome === 'pass') return entry.pass
@@ -171,12 +182,12 @@ export function CheckStepper({
           check.outcome === 'pass'
             ? ''
             : check.outcome === 'hold'
-            ? 'hold'
-            : check.outcome === 'run'
-            ? 'run'
-            : check.outcome === 'wait'
-            ? 'wait'
-            : 'fail'
+              ? 'hold'
+              : check.outcome === 'run'
+                ? 'run'
+                : check.outcome === 'wait'
+                  ? 'wait'
+                  : 'fail'
         const showDetail = check.outcome !== 'pass'
         const content = (
           <>
@@ -187,9 +198,7 @@ export function CheckStepper({
             </span>
             <div>
               <div className="st">{getTitle(check)}</div>
-              {showDetail && check.explanation && (
-                <div className="sd">{check.explanation}</div>
-              )}
+              {showDetail && check.explanation && <div className="sd">{check.explanation}</div>}
             </div>
           </>
         )
@@ -249,7 +258,7 @@ export function SegmentedControl({
   const reduced = useReducedMotion()
   return (
     <div className="seg" role="tablist">
-      {options.map(opt => {
+      {options.map((opt) => {
         const active = opt.value === value
         return (
           <button
@@ -268,7 +277,7 @@ export function SegmentedControl({
               />
             )}
             <span>{opt.label}</span>
-            <b>{opt.count}</b>
+            {(!opt.value || opt.value === 'held') && <b>{opt.count}</b>}
           </button>
         )
       })}

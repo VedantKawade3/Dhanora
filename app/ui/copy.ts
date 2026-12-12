@@ -55,14 +55,14 @@ export const copy = {
     shop: 'Patil Kirana',
     sandboxShop: 'Sandbox shop',
     sandbox: 'Sandbox',
-    sandboxPill: 'Sandbox: no real money moves',
+    sandboxPill: 'Sandbox mode · Payments are simulated',
     overview: 'Overview',
     bills: 'Supplier bills',
     review: 'Review queue',
     suppliers: 'Suppliers',
     budget: 'Weekly budget',
     title: 'Supplier payments',
-    available: 'You can still pay this week',
+    available: 'Available this week',
     spent: 'Paid this week',
     paidShort: 'Paid',
     leftShort: 'Left',
@@ -84,15 +84,15 @@ export const copy = {
     order: 'Purchase order',
     orderTotal: 'Order amount',
     invoiceTotal: 'Bill total',
-    verify: 'Checks',
-    history: 'Activity',
-    original: 'Original bill',
+    verify: 'Verification checks',
+    history: 'Bill history',
+    original: 'View original',
     duplicate: 'Open earlier bill',
     receipt: 'Sandbox receipt',
     approve: 'Approve payment',
     reject: 'Reject bill',
     note: 'Review note (optional)',
-    notePlaceholder: 'Why are you rejecting or keeping this bill?',
+    notePlaceholder: 'Add a note (optional)',
     noteFooter: 'Rejecting closes the bill. Nothing is paid.',
     token: 'Sandbox session token',
     open: 'Open workspace',
@@ -215,7 +215,7 @@ export const copy = {
 
 export const statuses: Record<string, [string, string]> = {
   paid: ['Paid', 'पैसे दिले'],
-  held: ['Needs review', 'तपासणी आवश्यक'],
+  held: ['Review', 'तपासणी'],
   blocked: ['Blocked', 'थांबवले'],
   processing: ['Processing', 'प्रक्रिया सुरू'],
   rejected: ['Rejected', 'नाकारले']
@@ -261,11 +261,11 @@ export const evidenceMr: Record<string, string> = {
 export const checkTitlesEn: Record<string, { pass: string; hold: string; block: string }> = {
   extraction: { pass: 'Bill details read', hold: 'Could not read all bill details', block: 'Could not read bill details' },
   supplier: { pass: 'Supplier is in your trusted list', hold: 'Supplier not in your trusted list', block: 'Supplier not verified' },
-  duplicate: { pass: 'No earlier claim for this bill', hold: 'Earlier claim found', block: 'Already claimed on an earlier bill' },
+  duplicate: { pass: 'No earlier claim for this bill', hold: 'Earlier claim found', block: 'Duplicate bill' },
   destination: { pass: 'Bank account matches', hold: 'Bank account doesn’t match', block: 'Bank account doesn’t match' },
   purchase_order: { pass: 'Matches purchase order', hold: 'Bill doesn’t match the order', block: 'Bill doesn’t match the order' },
   permission: { pass: 'Owner mandate covers payment', hold: 'Needs owner approval', block: 'No active mandate' },
-  budget: { pass: 'Within this week’s budget', hold: 'Budget check held', block: 'Over this week’s budget' }
+  budget: { pass: 'Within this week’s budget', hold: 'Budget check held', block: 'Over weekly limit' }
 }
 
 export const format = new Intl.NumberFormat('en-IN', {
@@ -283,8 +283,6 @@ export const initials = (name: string | null | undefined) => {
   return (parts[0][0] + parts[1][0]).toUpperCase()
 }
 
-export const avatarBg = (_name: string | null | undefined) => '#F2F5F3'
-
 export const truncateMid = (value: string, head = 10, tail = 6) => {
   if (value.length <= head + tail + 3) return value
   return `${value.slice(0, head)}…${value.slice(-tail)}`
@@ -292,37 +290,9 @@ export const truncateMid = (value: string, head = 10, tail = 6) => {
 
 export type SegmentState = 'pass' | 'hold' | 'fail' | 'skip' | 'run' | 'wait'
 
-export function deriveTrailFromInvoice(invoice: Invoice): SegmentState[] {
-  if (invoice.status === 'paid') return ['pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass']
-  if (invoice.status === 'processing') return ['pass', 'pass', 'run', 'wait', 'wait', 'wait', 'wait']
-  switch (invoice.reasonCode) {
-    case 'extraction_uncertain':
-      return ['hold', 'skip', 'skip', 'skip', 'skip', 'skip', 'skip']
-    case 'unverified_supplier':
-      return ['pass', 'hold', 'skip', 'skip', 'skip', 'skip', 'skip']
-    case 'duplicate_invoice':
-      return ['pass', 'pass', 'fail', 'skip', 'skip', 'skip', 'skip']
-    case 'payee_changed':
-      return ['pass', 'pass', 'pass', 'hold', 'skip', 'skip', 'skip']
-    case 'po_mismatch':
-      return ['pass', 'pass', 'pass', 'pass', 'hold', 'skip', 'skip']
-    case 'owner_approval_required':
-    case 'mandate_missing':
-      return ['pass', 'pass', 'pass', 'pass', 'pass', 'hold', 'skip']
-    case 'budget_exceeded':
-      return ['pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'fail']
-    case 'owner_rejected':
-      return ['pass', 'pass', 'pass', 'fail', 'skip', 'skip', 'skip']
-    default:
-      return invoice.status === 'blocked'
-        ? ['pass', 'pass', 'fail', 'skip', 'skip', 'skip', 'skip']
-        : ['pass', 'pass', 'pass', 'hold', 'skip', 'skip', 'skip']
-  }
-}
-
 export function trailCaption(invoice: Invoice, lang: Lang): { text: string; tone: 'pass' | 'hold' | 'fail' | 'run' } {
   if (invoice.status === 'paid') {
-    return { text: lang === 'mr' ? 'सर्व ७ तपासण्या पूर्ण' : 'All 7 checks passed', tone: 'pass' }
+    return { text: lang === 'mr' ? 'सर्व ७ तपासण्या पूर्ण' : 'Order matched', tone: 'pass' }
   }
   if (invoice.status === 'processing') {
     return { text: lang === 'mr' ? 'तपासणी सुरू आहे' : 'Running checks…', tone: 'run' }
@@ -341,8 +311,8 @@ export function trailCaption(invoice: Invoice, lang: Lang): { text: string; tone
   }
   const map: Record<string, { en: string; mr: string; tone: 'hold' | 'fail' }> = {
     payee_changed: { en: 'Bank account changed', mr: 'बँक खाते बदलले आहे', tone: 'hold' },
-    duplicate_invoice: { en: 'Already claimed on an earlier bill', mr: 'या बिलाची नोंद आधीच आहे', tone: 'fail' },
-    budget_exceeded: { en: 'Over this week’s budget', mr: 'साप्ताहिक मर्यादेपेक्षा जास्त', tone: 'fail' },
+    duplicate_invoice: { en: 'Duplicate bill', mr: 'या बिलाची नोंद आधीच आहे', tone: 'fail' },
+    budget_exceeded: { en: 'Over weekly limit', mr: 'साप्ताहिक मर्यादेपेक्षा जास्त', tone: 'fail' },
     extraction_uncertain: { en: 'Bill details unclear', mr: 'बिलाची माहिती अस्पष्ट', tone: 'hold' },
     unverified_supplier: { en: 'Supplier not verified', mr: 'पुरवठादार पडताळलेला नाही', tone: 'hold' },
     owner_approval_required: { en: 'Needs your approval', mr: 'मंजुरी आवश्यक', tone: 'hold' },
