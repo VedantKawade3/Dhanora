@@ -123,3 +123,69 @@ test('the overview previews held bills on desktop and opens them on demand on a 
     await browser.close()
   }
 })
+
+async function swipe(session, x, y, dx, dy = 0) {
+  const send = (type, touchPoints) => session.send('Input.dispatchTouchEvent', { type, touchPoints })
+  await send('touchStart', [{ x, y }])
+  for (let step = 1; step <= 6; step++) {
+    await send('touchMove', [{ x: x + (dx * step) / 6, y: y + (dy * step) / 6 }])
+  }
+  await send('touchEnd', [])
+}
+
+test('phone and tablet share a swipeable dock that skips Add bill', async context => {
+  const { origin, token } = await startSandbox(context)
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH })
+  try {
+    const page = await browser.newPage({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 820 } })
+    const session = await page.context().newCDPSession(page)
+    await page.goto(origin)
+    await page.getByLabel('Sandbox session token').fill(token)
+    await page.getByRole('button', { name: 'Open workspace' }).click()
+    const dock = page.locator('.dock')
+    const current = dock.locator('[aria-current="page"]')
+    await current.waitFor()
+    for (const width of [390, 798]) {
+      await page.setViewportSize({ width, height: 820 })
+      await page.emulateMedia({ reducedMotion: width === 798 ? 'reduce' : 'no-preference' })
+      if (width === 798) {
+        await page.reload()
+        await current.waitFor()
+      }
+      const icons = await dock.locator('button svg').evaluateAll(nodes =>
+        nodes.map(node => Math.round(node.getBoundingClientRect().top))
+      )
+      assert.equal(icons.length, 5)
+      assert.equal(new Set(icons).size, 1)
+      const x = width / 2
+      await swipe(session, x, 190, 120)
+      await swipe(session, x, 190, -30)
+      await swipe(session, x, 260, -100, -140)
+      assert.equal(await current.innerText(), 'Overview')
+      for (const label of ['Bills', 'Suppliers', 'Budget', 'Budget']) {
+        await swipe(session, x, 190, -130)
+        await current.and(dock.getByRole('button', { name: label, exact: true })).waitFor({ timeout: 2500 })
+        assert.equal(await page.evaluate(() => window.innerWidth), width)
+        assert.equal(await page.getByRole('dialog').count(), 0)
+      }
+      await swipe(session, x, 190, 130)
+      await current.and(dock.getByRole('button', { name: 'Suppliers' })).waitFor({ timeout: 2500 })
+      await dock.getByRole('button', { name: 'Overview' }).tap()
+      await current.and(dock.getByRole('button', { name: 'Overview' })).waitFor({ timeout: 2500 })
+      await dock.getByRole('button', { name: 'Add bill' }).tap()
+      const dialog = page.getByRole('dialog')
+      await dialog.waitFor()
+      await swipe(session, x, 190, -130)
+      assert.equal(await current.innerText(), 'Overview')
+      assert.ok(await dialog.isVisible())
+      await page.keyboard.press('Escape')
+      await dialog.waitFor({ state: 'hidden' })
+    }
+    await page.setViewportSize({ width: 1280, height: 820 })
+    await swipe(session, 620, 190, -280)
+    assert.ok(await dock.isHidden())
+    assert.equal(await current.textContent(), 'Overview')
+  } finally {
+    await browser.close()
+  }
+})
