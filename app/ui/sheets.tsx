@@ -1,7 +1,7 @@
 'use client'
 
 import { FormEvent, useEffect, useRef, useState } from 'react'
-import { motion, useReducedMotion } from 'motion/react'
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import {
   Budget,
   Detail,
@@ -60,6 +60,25 @@ function trapTabFocus(container: HTMLElement | null, e: React.KeyboardEvent) {
     e.preventDefault()
     first.focus()
   }
+}
+
+function Disclosure({ open, children }: { open: boolean; children: React.ReactNode }) {
+  const reduced = useReducedMotion()
+  return (
+    <AnimatePresence initial={false}>
+      {open && (
+        <motion.div
+          className="expansion"
+          initial={{ height: 0, opacity: 0 }}
+          animate={{ height: 'auto', opacity: 1 }}
+          exit={{ height: 0, opacity: 0 }}
+          transition={{ duration: reduced ? 0 : 0.2, ease }}
+        >
+          {children}
+        </motion.div>
+      )}
+    </AnimatePresence>
+  )
 }
 
 export function BillDetailSheet({
@@ -142,8 +161,8 @@ export function BillDetailSheet({
       aria-modal={isMobile}
       aria-labelledby="sheet-supplier-title"
       className="sheet"
-      initial={reduced ? false : { opacity: 0, y: isMobile ? 16 : 5 }}
-      animate={{ opacity: 1, y: 0 }}
+      initial={reduced ? false : { opacity: 0, x: isMobile ? 22 : 8 }}
+      animate={{ opacity: 1, x: 0 }}
       transition={{ duration: 0.22, ease }}
       onKeyDown={(e) => {
         if (isMobile) trapTabFocus(sheetRef.current, e)
@@ -155,7 +174,7 @@ export function BillDetailSheet({
     >
       {isMobile && (
         <div className="back">
-          <button aria-label={wording.cancel} onClick={onClose} disabled={busy}>
+          <button onClick={onClose} disabled={busy}>
             <ArrowLeft />
             {wording.bills}
           </button>
@@ -169,7 +188,7 @@ export function BillDetailSheet({
             {wording.detail}
           </div>
           {!isMobile && (
-            <button aria-label={wording.cancel} onClick={onClose} disabled={busy}>
+            <button aria-label={mr ? 'बंद करा' : 'Close bill'} onClick={onClose} disabled={busy}>
               <IconClose />
             </button>
           )}
@@ -327,13 +346,15 @@ export function BillDetailSheet({
           {wording.verify}
           <ChevronDown />
         </button>
-        {showChecks && <CheckStepper checks={detail.checks} lang={lang} stagger />}
+        <Disclosure open={showChecks}>
+          <CheckStepper checks={detail.checks} lang={lang} />
+        </Disclosure>
         <button className="line" aria-expanded={showActivity} onClick={() => setShowActivity(!showActivity)}>
           <History />
           {wording.history}
           <ChevronDown />
         </button>
-        {showActivity && (
+        <Disclosure open={showActivity}>
           <ol className="act-list">
             {[...detail.audit].reverse().map((ev) => (
               <li key={ev.id}>
@@ -352,7 +373,7 @@ export function BillDetailSheet({
               </li>
             ))}
           </ol>
-        )}
+        </Disclosure>
         {!isHeld && <div className="row2">{original}</div>}
         {isHeld && (
           <div className="foot">
@@ -521,6 +542,7 @@ export function UploadModal({
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
+        transition={{ duration: reduced ? 0 : 0.18 }}
         onClick={() => !busy && onClose()}
       />
       <div className="upload-modal">
@@ -535,7 +557,7 @@ export function UploadModal({
           initial={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: 12 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: 12 }}
-          transition={reduced ? { duration: 0.15 } : spring}
+          transition={reduced ? { duration: 0 } : spring}
         >
           <div className="upload-body">
             <div className="sh-top" style={{ marginBottom: 16 }}>
@@ -543,7 +565,7 @@ export function UploadModal({
                 <h2 id="upload-modal-title" className="t-title">
                   {busy ? wording.checkingTitle : wording.add}
                 </h2>
-                <p className="t-sub">{busy ? wording.checkingSub : wording.select}</p>
+                {busy && <p className="t-sub">{wording.checkingSub}</p>}
               </div>
               <button
                 type="button"
@@ -653,7 +675,10 @@ export function UploadModal({
                     <div className="icon-btn" style={{ width: 48, height: 48, color: 'var(--ink)' }}>
                       <IconUpload />
                     </div>
-                    <strong className="t-head">{wording.dropHint}</strong>
+                    <strong className="t-head">
+                      <span className="drop-hint">{wording.dropHint}</span>
+                      <span className="tap-hint">{lang === 'mr' ? 'बिल निवडा' : 'Choose a bill'}</span>
+                    </strong>
                     <span className="t-sub">{wording.select}</span>
                   </div>
                 ) : (

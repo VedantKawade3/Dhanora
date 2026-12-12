@@ -24,7 +24,7 @@ import {
   X
 } from 'lucide-react'
 import { BrandLogo, Storefront, SupplierIcon } from './ui/icons'
-import { AnimatedMoney, MoneyAmount, SegmentedControl, StatusChip, ease } from './ui/primitives'
+import { BudgetMeter, MoneyAmount, SegmentedControl, StatusChip, ease } from './ui/primitives'
 import { BillDetailSheet, UploadModal } from './ui/sheets'
 
 class RequestError extends Error {
@@ -68,7 +68,6 @@ export default function Workspace() {
   const [refreshing, setRefreshing] = useState(false)
   const [note, setNote] = useState('')
   const [toast, setToast] = useState('')
-  const [hasAnimatedOverview, setHasAnimatedOverview] = useState(false)
 
   const [searchOpen, setSearchOpen] = useState(false)
   const [sort, setSort] = useState('priority')
@@ -79,6 +78,7 @@ export default function Workspace() {
     setDetail(null)
   }, [])
 
+  const searchToggle = useRef<HTMLButtonElement>(null)
   const uploadKey = useRef('')
   const reviewKey = useRef({ signature: '', key: '' })
   const reduced = useReducedMotion()
@@ -146,13 +146,6 @@ export default function Workspace() {
   useEffect(() => {
     if (csrf) refresh().catch(message)
   }, [csrf, refresh, message])
-
-  useEffect(() => {
-    if (budget && view === 'overview' && !hasAnimatedOverview) {
-      const t = setTimeout(() => setHasAnimatedOverview(true), 800)
-      return () => clearTimeout(t)
-    }
-  }, [budget, view, hasAnimatedOverview])
 
   const sortedSuppliers = useMemo(
     () => [...suppliers].sort((a, b) => a.name.localeCompare(b.name)),
@@ -446,10 +439,6 @@ export default function Workspace() {
       }).formatRange(new Date(budget.weekStart), new Date(Date.parse(budget.weekEndExclusive) - 86400000))
     : ''
 
-  const usage = budget
-    ? Math.min(100, Math.round(((budget.spentPaise + budget.reservedPaise) / (budget.limitPaise || 1)) * 100))
-    : 0
-
   if (sort === 'priority') records.sort((a, b) => Number(b.status === 'held') - Number(a.status === 'held'))
   if (sort === 'amount') records.sort((a, b) => (b.amountPaise ?? -1) - (a.amountPaise ?? -1))
 
@@ -483,6 +472,13 @@ export default function Workspace() {
                 aria-current={view === name ? 'page' : undefined}
                 onClick={() => selectTab(name)}
               >
+                {view === name && (
+                  <motion.span
+                    className="nav-mark"
+                    layoutId={reduced ? undefined : 'desktop-page'}
+                    transition={{ duration: 0.24, ease }}
+                  />
+                )}
                 {labels[name]}
                 {name === 'review' && heldCount > 0 && <b>{heldCount}</b>}
               </button>
@@ -490,9 +486,9 @@ export default function Workspace() {
           </nav>
           {languagePicker}
           <div className="profile">
-            <button aria-expanded={settings} aria-label={wording.shop} onClick={() => setSettings(!settings)}>
+            <button aria-expanded={settings} onClick={() => setSettings(!settings)}>
               <b>{initials(wording.shop)}</b>
-              <span>{wording.shop}</span>
+              <span className="shop-name">{wording.shop}</span>
               <ChevronDown />
             </button>
             {settings && (
@@ -538,47 +534,25 @@ export default function Workspace() {
             <div className="wrap banner">
               <div className="balance">
                 <div>{wording.available}</div>
-                <AnimatedMoney paise={budget.remainingPaise} animateOnMount={!hasAnimatedOverview} />
+                <motion.div
+                  key={budget.remainingPaise}
+                  className="balance-amount"
+                  initial={reduced ? false : { opacity: 0, y: 5 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.24, ease }}
+                >
+                  <MoneyAmount
+                    paise={budget.remainingPaise}
+                    size="xl"
+                    className={budget.remainingPaise % 100 ? 'with-paise' : ''}
+                  />
+                </motion.div>
                 <div className="date">
                   <CalendarDays />
                   {weekDates}
                 </div>
               </div>
-              <div className="meter">
-                <div className="between">
-                  <b>{wording.budget}</b>
-                  <span>
-                    {usage}% {mr ? 'वापरले' : 'used'}
-                  </span>
-                </div>
-                <div
-                  className="track"
-                  role="meter"
-                  aria-label={wording.budget}
-                  aria-valuenow={usage}
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                >
-                  <motion.div
-                    initial={{ width: !hasAnimatedOverview && !reduced ? 0 : usage + '%' }}
-                    animate={{ width: usage + '%' }}
-                    transition={{ duration: reduced ? 0 : 0.65, ease }}
-                  />
-                </div>
-                <div className="between">
-                  <span>
-                    <MoneyAmount paise={budget.spentPaise} /> {mr ? wording.paidShort : 'paid'}
-                  </span>
-                  <span>
-                    <MoneyAmount paise={budget.limitPaise} /> {mr ? 'मर्यादा' : 'limit'}
-                  </span>
-                </div>
-                {budget.reservedPaise > 0 && (
-                  <div>
-                    {wording.reserved} <MoneyAmount paise={budget.reservedPaise} />
-                  </div>
-                )}
-              </div>
+              <BudgetMeter budget={budget} lang={language} />
               <Storefront />
             </div>
           </section>
@@ -631,6 +605,7 @@ export default function Workspace() {
                     <button
                       className="btn"
                       aria-label={wording.search}
+                      ref={searchToggle}
                       aria-expanded={searchOpen}
                       onClick={() => {
                         setSearchOpen(!searchOpen)
@@ -662,26 +637,45 @@ export default function Workspace() {
                     </button>
                   </div>
                 </div>
-                {searchOpen && (
-                  <div className="field">
-                    <Search />
-                    <input
-                      autoFocus
-                      type="search"
-                      value={search}
-                      placeholder={wording.search}
-                      aria-label={wording.search}
-                      onChange={(e) => {
-                        setSearch(e.target.value)
-                        closeBill()
-                      }}
-                    />
-                  </div>
-                )}
+                <AnimatePresence initial={false}>
+                  {searchOpen && (
+                    <motion.div
+                      className="expansion"
+                      key="search"
+                      initial={{ height: 0, opacity: 0 }}
+                      animate={{ height: 'auto', opacity: 1 }}
+                      exit={{ height: 0, opacity: 0 }}
+                      transition={{ duration: reduced ? 0 : 0.2, ease }}
+                    >
+                      <div className="field">
+                        <Search />
+                        <input
+                          autoFocus
+                          type="search"
+                          onKeyDown={(e) => {
+                            if (e.key === 'Escape') {
+                              setSearch('')
+                              setSearchOpen(false)
+                              searchToggle.current?.focus()
+                            }
+                          }}
+                          value={search}
+                          placeholder={wording.search}
+                          aria-label={wording.search}
+                          onChange={(e) => {
+                            setSearch(e.target.value)
+                            closeBill()
+                          }}
+                        />
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
                 {view === 'review' ? (
                   <p>{wording.reviewBlurb}</p>
                 ) : (
                   <SegmentedControl
+                    label={wording.status}
                     options={tabs}
                     value={filter}
                     onChange={(v) => {
@@ -710,6 +704,8 @@ export default function Workspace() {
                     return (
                       <motion.button
                         key={bill.id}
+                        initial={reduced ? false : { opacity: 0 }}
+                        animate={{ opacity: 1 }}
                         layout={reduced ? false : 'position'}
                         transition={{ duration: 0.2, ease }}
                         className="bill-row"
@@ -771,15 +767,9 @@ export default function Workspace() {
         {(['overview', 'bills', 'upload', 'suppliers', 'budget'] as const).map((name) => {
           if (name === 'upload')
             return (
-              <button
-                className="phone-add"
-                disabled={busy}
-                key={name}
-                aria-label={wording.addMobile}
-                onClick={openUpload}
-              >
+              <button className="phone-add" disabled={busy} key={name} onClick={openUpload}>
                 <Plus />
-                {mr ? wording.add : 'Upload'}
+                {wording.addMobile}
               </button>
             )
           const Icon = dockIcons[name]
@@ -789,6 +779,13 @@ export default function Workspace() {
               aria-current={view === name ? 'page' : undefined}
               onClick={() => selectTab(name)}
             >
+              {view === name && (
+                <motion.span
+                  className="nav-mark"
+                  layoutId={reduced ? undefined : 'mobile-page'}
+                  transition={{ duration: 0.24, ease }}
+                />
+              )}
               <Icon />
               {labels[name]}
             </button>
@@ -825,10 +822,10 @@ export default function Workspace() {
             role="status"
             aria-live="polite"
             className="toast"
-            initial={{ opacity: 0, y: 12 }}
+            initial={reduced ? false : { opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 8 }}
-            transition={{ duration: 0.2, ease }}
+            transition={{ duration: reduced ? 0 : 0.2, ease }}
           >
             <Check />
             <span>{toast}</span>
