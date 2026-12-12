@@ -144,3 +144,118 @@ test('normalizes Devanagari digits and Hindi text-layer spacing', async context 
   assert.equal(detail.invoice.amountPaise, 1_400_000)
   assert.equal(detail.invoice.reasonCode, 'verified')
 })
+
+test('owner approvals recheck available funds and permit spending exactly the remaining budget', async context => {
+  const { store } = database(context, {
+    mandate: { ...fixture.sandboxMandate, weeklyLimitPaise: 1_850_000, perPaymentOwnerApprovalAbovePaise: 1 }
+  })
+  const first = await upload(store, 0)
+  const second = await upload(store, 1)
+  assert.equal(first.invoice.reasonCode, 'owner_approval_required')
+  assert.equal(second.invoice.reasonCode, 'owner_approval_required')
+
+  const approve = detail => ({ action: 'approve', expectedVersion: detail.invoice.version })
+  const paid = store.review(actor, first.invoice.id, 'approve-at-limit', approve(first))
+  assert.ok(paid.sandboxPaymentId)
+  assert.equal(store.budget(actor).remainingPaise, 0)
+  assert.throws(() => store.review(actor, second.invoice.id, 'approve-after-limit', approve(second)),
+    { status: 422, code: 'budget_exceeded' })
+  const held = store.detail(actor, second.invoice.id)
+  assert.equal(held.invoice.status, 'held')
+  assert.equal(held.sandboxPaymentId, null)
+  assert.equal(store.budget(actor).spentPaise, 1_850_000)
+})
+
+test('conflicting payable totals on a new supplier PDF hold the bill without moving the budget', async context => {
+  const { store } = database(context, { extractor: 'document' })
+  const source = makePdf(['Deshmukh Foods', 'Invoice number: CHECK-2026-118', 'Invoice date: 2026-12-08',
+    'Purchase order: PO-101', 'Payee reference: ' + fixture.trustedSeed.suppliers[0].verifiedDestinationRef,
+    'Total payable: INR 18,500', 'Total due: INR 19,500'])
+  const detail = await store.upload(actor, 'ambiguous-total-pdf', source, 'application/pdf')
+  assert.equal(detail.invoice.status, 'held')
+  assert.equal(detail.invoice.reasonCode, 'extraction_uncertain')
+  assert.equal(detail.invoice.amountPaise, null)
+  assert.equal(detail.sandboxPaymentId, null)
+  assert.equal(store.budget(actor).remainingPaise, 5_000_000)
+})
+
+test('the deskew tool recovers the changed destination case from a tilted image', async context => {
+  const { store } = database(context, { extractor: 'document' })
+  const detail = await store.upload(actor, 'tilted-shinde-image', readFileSync('scripts/fixtures/shinde-tilted.jpg'), 'image/jpeg')
+  assert.equal(detail.invoice.reasonCode, 'payee_changed')
+  assert.equal(detail.submittedDestination, '•••• 9999')
+  assert.equal(detail.sandboxPaymentId, null)
+  assert.equal(store.budget(actor).spentPaise, 0)
+})
+
+const differentLayout = () => readFileSync('scripts/fixtures/alternate-order.pdf')
+
+test('a missing order question resumes the same bill and requires separate approval', async context => {
+  const { store } = database(context, { extractor: 'document' })
+  const first = await store.upload(actor, 'owner-follow-up', differentLayout(), 'application/pdf')
+  assert.equal(first.investigation.answerField, 'purchaseOrderId')
+  const id = first.invoice.id
+  const answer = { action: 'clarify', expectedVersion: first.invoice.version, note: 'PO-101' }
+  const resolved = store.review(actor, id, 'printed-order', answer)
+  assert.deepEqual(store.review(actor, id, 'printed-order', answer), resolved)
+  assert.throws(() => store.review(actor, id, 'stale-order', answer), { status: 409 })
+  assert.equal(resolved.invoice.reasonCode, 'owner_approval_required')
+  assert.equal(resolved.investigation.question, null)
+  assert.equal(store.budget(actor).spentPaise, 0)
+  assert.equal(store.review(actor, id, 'owner-authorized', { action: 'approve', expectedVersion: resolved.invoice.version }).invoice.status, 'paid')
+})
+
+test('loopback vision protocol uses a second OCR observation and grounds a proposed order in the bill', async context => {
+  const { createServer } = await import('node:http')
+  const calls = []
+  const server = createServer(async (request, response) => {
+    const chunks = []
+    for await (const chunk of request) chunks.push(chunk)
+    const body = JSON.parse(Buffer.concat(chunks))
+    const [observation, image] = body.messages[1].content
+    calls.push({ path: request.url, observation: JSON.parse(observation.text), image: image.image_url.url.startsWith('data:image/png;base64,') })
+    const answer = calls.length === 1 ? { action: 'read_again' } :
+      { action: 'report', evidence: { purchaseOrderId: { value: 'PO-101', quote: 'Buyer ref: PO-101' } } }
+    response.writeHead(200, { 'Content-Type': 'application/json' })
+    response.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(answer) } }] }))
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  context.after(() => new Promise(resolve => server.close(resolve)))
+  const oldModel = process.env.DHANORA_VISION_MODEL, oldUrl = process.env.DHANORA_VISION_BASE_URL
+  context.after(() => {
+    for (const [name, old] of [['DHANORA_VISION_MODEL', oldModel], ['DHANORA_VISION_BASE_URL', oldUrl]]) {
+      if (old === undefined) delete process.env[name]
+      else process.env[name] = old
+    }
+  })
+  process.env.DHANORA_VISION_MODEL = 'protocol-test-double'
+  process.env.DHANORA_VISION_BASE_URL = 'http://127.0.0.1:' + server.address().port + '/v1'
+  const { store } = database(context, { extractor: 'agent' })
+  const bill = await store.upload(actor, 'model-follow-up', differentLayout(), 'application/pdf')
+  assert.deepEqual(calls.map(c => c.observation.canRetry), [true, false])
+  assert.ok(calls.every(c => c.image && c.path === '/v1/chat/completions'))
+  assert.ok(calls[1].observation.ocr.length > calls[0].observation.ocr.length)
+  assert.equal(bill.investigation.visionConsulted, true)
+  assert.ok(bill.investigation.evidence.some(e => e.quote === 'Buyer ref: PO-101'))
+  assert.equal(bill.invoice.reasonCode, 'owner_approval_required')
+  assert.equal(store.budget(actor).spentPaise, 0)
+})
+
+test('unsubstantiated vision text stays unresolved and an owner question stops the tool loop', async () => {
+  const { investigate } = await import('../lib/invoice-agent.mjs')
+  const initial = { fields: { ...fixture.replayCases[0].extractedFields, purchaseOrderId: null }, text: 'Buyer ref: PO-101' }
+  const settings = { model: 'protocol-test-double' }
+  for (const action of [
+    { action: 'report', evidence: { purchaseOrderId: { value: 'PO-1', quote: 'Buyer ref: PO-101' } } },
+    { action: 'report', evidence: { purchaseOrderId: { value: 'PO-101', quote: 'Order: PO-101' } } },
+    { action: 'ask_owner', uncertain: ['purchaseOrderId'] }
+  ]) {
+    let reads = 0
+    const result = await investigate({ initial, suppliers: fixture.trustedSeed.suppliers, settings,
+      image: async () => Buffer.alloc(0), infer: async () => action, reread: async () => { reads++; return null } })
+    assert.equal(result.fields.purchaseOrderId, null)
+    assert.equal(result.investigation.evidence.length, 0)
+    assert.equal(result.investigation.answerField, 'purchaseOrderId')
+    assert.equal(reads, action.action === 'ask_owner' ? 0 : 1)
+  }
+})
