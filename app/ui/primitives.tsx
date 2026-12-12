@@ -1,8 +1,18 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useId } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
-import { Lang, SegmentState, checkTitlesEn, evidenceMr, formatNumberOnly, statuses } from './copy'
+import {
+  Budget,
+  copy,
+  Lang,
+  rupeesPlain,
+  SegmentState,
+  checkTitlesEn,
+  evidenceMr,
+  formatNumberOnly,
+  statuses
+} from './copy'
 import {
   Ban,
   Check as IconCheck,
@@ -34,45 +44,76 @@ export function MoneyAmount({
   )
 }
 
-export function AnimatedMoney({
-  paise,
-  animateOnMount,
-  size = 'xl'
-}: {
-  paise: number
-  animateOnMount: boolean
-  size?: 'xl' | 'l' | 'm'
-}) {
+// The mask stays fixed as the fill animates, so the divisions never change size.
+export function BudgetMeter({ budget, lang }: { budget: Budget; lang: Lang }) {
+  const id = useId()
   const reduced = useReducedMotion()
-  const [display, setDisplay] = useState(animateOnMount && !reduced ? 0 : paise)
-  const prevRef = useRef(animateOnMount && !reduced ? 0 : paise)
-
-  useEffect(() => {
-    if (reduced) {
-      setDisplay(paise)
-      prevRef.current = paise
-      return
-    }
-    const startVal = prevRef.current
-    if (startVal === paise) {
-      setDisplay(paise)
-      return
-    }
-    const duration = 600
-    const start = performance.now()
-    let raf = 0
-    const tick = (now: number) => {
-      const t = Math.min(1, (now - start) / duration)
-      const eased = 1 - Math.pow(1 - t, 3)
-      setDisplay(Math.round(startVal + (paise - startVal) * eased))
-      if (t < 1) raf = requestAnimationFrame(tick)
-      else prevRef.current = paise
-    }
-    raf = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(raf)
-  }, [paise, reduced])
-
-  return <MoneyAmount paise={display} size={size} />
+  const mr = lang === 'mr'
+  const { spentPaise, reservedPaise, limitPaise } = budget
+  const fraction = (value: number) => (limitPaise > 0 ? Math.min(1, Math.max(0, value / limitPaise)) : 0)
+  const used = fraction(spentPaise + reservedPaise)
+  const percentage = Math.round(used * 100)
+  const amountLabel = rupeesPlain(spentPaise) + (mr ? ' दिले' : ' paid')
+  const reservedLabel = reservedPaise ? ', ' + rupeesPlain(reservedPaise) + (mr ? ' राखीव' : ' reserved') : ''
+  const limitLabel = rupeesPlain(limitPaise) + (mr ? ' मर्यादा' : ' limit')
+  const fill = (ratio: number, color: string) => (
+    <motion.rect
+      width="400"
+      height="24"
+      fill={color}
+      style={{ originX: 0 }}
+      initial={reduced ? false : { scaleX: 0 }}
+      animate={{ scaleX: ratio }}
+      transition={{ duration: reduced ? 0 : 0.52, ease }}
+    />
+  )
+  return (
+    <div className="meter">
+      <div className="meter-heading">
+        <b>{copy[lang].budget}</b>
+        <span>
+          {percentage}% {mr ? 'वापरले' : 'used'}
+        </span>
+      </div>
+      <div
+        role="meter"
+        aria-label={copy[lang].budget}
+        aria-valuenow={percentage}
+        aria-valuetext={amountLabel + reservedLabel + ', ' + limitLabel}
+        aria-valuemin={0}
+        aria-valuemax={100}
+      >
+        <svg viewBox="0 0 400 24" preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <pattern id={id + '-tick'} width="10" height="24" patternUnits="userSpaceOnUse">
+              <rect width="7" height="24" rx="2.5" fill="white" />
+            </pattern>
+            <mask id={id}>
+              <rect width="400" height="24" fill={'url(#' + id + '-tick)'} />
+            </mask>
+          </defs>
+          <g mask={'url(#' + id + ')'}>
+            <rect width="400" height="24" fill="#fff5d9" />
+            {reservedPaise > 0 && fill(used, '#995014')}
+            {fill(fraction(spentPaise), 'currentColor')}
+          </g>
+        </svg>
+      </div>
+      <div className="meter-labels">
+        <span>
+          <MoneyAmount paise={spentPaise} /> {mr ? copy[lang].paidShort : 'paid'}
+        </span>
+        <span>
+          <MoneyAmount paise={limitPaise} /> {mr ? 'मर्यादा' : 'limit'}
+        </span>
+      </div>
+      {reservedPaise > 0 && (
+        <div className="reserved">
+          {copy[lang].reserved} <MoneyAmount paise={reservedPaise} />
+        </div>
+      )}
+    </div>
+  )
 }
 
 export function StatusChip({ status, lang }: { status: string; lang: Lang }) {
@@ -130,7 +171,7 @@ export function CheckTrail({
               className={cls}
               initial={{ opacity: 0.2, scaleX: 0.6 }}
               animate={{ opacity: 1, scaleX: 1 }}
-              transition={{ duration: 0.18, delay: i * 0.09, ease }}
+              transition={{ duration: 0.18, delay: i * 0.035, ease }}
             />
           )
         }
@@ -209,7 +250,7 @@ export function CheckStepper({
               className={cls}
               initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.2, delay: i * 0.09, ease }}
+              transition={{ duration: 0.2, delay: i * 0.035, ease }}
             >
               {content}
             </motion.li>
@@ -248,16 +289,18 @@ export function SegmentedControl({
   options,
   value,
   onChange,
+  label,
   layoutId = 'seg-pill'
 }: {
   options: { value: string; label: string; count: number }[]
   value: string
   onChange: (val: string) => void
+  label: string
   layoutId?: string
 }) {
   const reduced = useReducedMotion()
   return (
-    <div className="seg" role="tablist">
+    <div className="seg" role="tablist" aria-label={label}>
       {options.map((opt) => {
         const active = opt.value === value
         return (
@@ -266,6 +309,21 @@ export function SegmentedControl({
             type="button"
             role="tab"
             aria-selected={active}
+            tabIndex={active ? 0 : -1}
+            onKeyDown={(event) => {
+              const tabs = Array.from(event.currentTarget.parentElement!.querySelectorAll('button'))
+              const index = tabs.indexOf(event.currentTarget)
+              const next = {
+                ArrowRight: (index + 1) % tabs.length,
+                ArrowLeft: (index - 1 + tabs.length) % tabs.length,
+                Home: 0,
+                End: tabs.length - 1
+              }[event.key]
+              if (next === undefined) return
+              event.preventDefault()
+              tabs[next].focus()
+              onChange(options[next].value)
+            }}
             className={`seg-btn${active ? ' on' : ''}`}
             onClick={() => onChange(opt.value)}
           >
