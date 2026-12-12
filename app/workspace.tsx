@@ -9,6 +9,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  FilePlus2,
   Globe,
   House,
   KeyRound,
@@ -768,7 +769,8 @@ export default function Workspace() {
           if (name === 'upload')
             return (
               <button className="phone-add" disabled={busy} key={name} onClick={openUpload}>
-                <Plus />
+                <Plus className="raised-add" />
+                <FilePlus2 className="inline-add" />
                 {wording.addMobile}
               </button>
             )
