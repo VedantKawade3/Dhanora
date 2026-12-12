@@ -1,0 +1,34 @@
+import { spawn } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { createServer } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { setTimeout } from 'node:timers/promises'
+
+export async function startSandbox(context) {
+  const portProbe = createServer()
+  await new Promise(resolve => portProbe.listen(0, '127.0.0.1', resolve))
+  const port = portProbe.address().port
+  await new Promise(resolve => portProbe.close(resolve))
+  const origin = 'http://127.0.0.1:' + port
+  const temp = mkdtempSync(join(tmpdir(), 'dhanora-http-'))
+  const token = randomBytes(24).toString('hex')
+  const server = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'start', '--hostname', '127.0.0.1', '--port', String(port)], {
+    env: { ...process.env, DHANORA_DB: join(temp, 'db.sqlite'), DHANORA_WEB_ORIGIN: origin, DHANORA_SANDBOX_TOKEN: token, DHANORA_EXTRACTOR: 'auto', DHANORA_DEFER_PAYMENT: '0' },
+    stdio: 'ignore'
+  })
+  const exited = new Promise(resolve => server.once('exit', resolve))
+  context.after(async () => { server.kill(); await exited; rmSync(temp, { recursive: true, force: true }) })
+  const send = (path, init) => fetch(origin + path, init)
+  for (let attempt = 0; ; attempt++) {
+    try {
+      if (!(await send('/')).ok) throw new Error('Sandbox failed its startup check.')
+      break
+    } catch (error) {
+      if (attempt >= 50 || server.exitCode !== null) throw error
+      await setTimeout(100)
+    }
+  }
+  return { origin, token, send }
+}

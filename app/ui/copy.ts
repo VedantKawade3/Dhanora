@@ -16,6 +16,14 @@ export type Invoice = {
 }
 
 export type Detail = {
+  investigation?: {
+    question: string | null
+    questionMr?: string | null
+    answerField: string | null
+    missing: string[]
+    steps: string[]
+    evidence: { field: string; quote: string }[]
+  }
   submittedDestination?: string | null
   invoice: Invoice
   purchaseOrder: { id: string; expectedPaise: number; invoicedPaise: number } | null
