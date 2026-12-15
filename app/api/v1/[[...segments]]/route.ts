@@ -10,18 +10,18 @@ export async function GET(request: NextRequest, context: Context) {
   try {
     const actor = authenticate(request)
     const { segments = [] } = await context.params
-    const store = service()
+    const store = await service()
     const [route, id, action] = segments
-    if (segments.length === 1 && route === 'budget') return json(store.budget(actor))
-    if (segments.length === 1 && route === 'suppliers') return json(store.suppliers(actor))
+    if (segments.length === 1 && route === 'budget') return json(await store.budget(actor))
+    if (segments.length === 1 && route === 'suppliers') return json(await store.suppliers(actor))
     if (route === 'invoices') {
       if (segments.length === 1) {
         const limit = Number(request.nextUrl.searchParams.get('limit') ?? 50)
-        return json(store.list(actor, limit, request.nextUrl.searchParams.get('cursor') ?? ''))
+        return json(await store.list(actor, limit, request.nextUrl.searchParams.get('cursor') ?? ''))
       }
-      if (segments.length === 2) return json(store.detail(actor, id))
+      if (segments.length === 2) return json(await store.detail(actor, id))
       if (segments.length === 3 && action === 'document') {
-        const { mime, bytes } = store.document(actor, id)
+        const { mime, bytes } = await store.document(actor, id)
         const extension = mime === 'application/pdf' ? 'pdf' : mime === 'image/png' ? 'png' : 'jpg'
         return new Response(new Uint8Array(bytes), {
           headers: {
@@ -44,7 +44,7 @@ export async function POST(request: NextRequest, context: Context) {
     const actor = authenticate(request, true)
     const { segments = [] } = await context.params
     const key = request.headers.get('idempotency-key')
-    const store = service()
+    const store = await service()
     if (segments.length === 1 && segments[0] === 'invoices') {
       if (Number(request.headers.get('content-length') ?? 0) > maxBytes + 65536) {
         throw new ApiError(413, 'file_too_large', 'Choose a file up to 10 MiB.')
@@ -77,7 +77,7 @@ export async function POST(request: NextRequest, context: Context) {
       return json(await store.upload(actor, key, Buffer.from(await file.arrayBuffer()), file.type), 202)
     }
     if (segments.length === 3 && segments[0] === 'invoices' && segments[2] === 'review') {
-      return json(store.review(actor, segments[1], key, await request.json().catch(() => null)))
+      return json(await store.review(actor, segments[1], key, await request.json().catch(() => null)))
     }
     throw new ApiError(404, 'not_found', 'This endpoint does not exist.')
   } catch (error) {

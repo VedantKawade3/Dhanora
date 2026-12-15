@@ -3,57 +3,60 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { demoActor as actor, fixture, sandbox } from '../lib/sandbox.mjs'
+import { temporaryPostgres } from './test-database.mjs'
+import { demoActor as actor, fixture, postgresSandbox, sandbox } from '../lib/sandbox.mjs'
 
 const root = 'fixtures/dhanora/shared'
 const sample = index => fixture.replayCases[index].files[0]
 const bytes = index => readFileSync(join(root, sample(index).path))
 const upload = (store, index, key = 'test-upload-' + index) => store.upload(actor, key, bytes(index), sample(index).mediaType)
 
-function database(context, options = {}) {
+async function database(context, options = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'dhanora-test-'))
   const file = join(dir, 'sandbox.sqlite')
   const stores = []
-  context.after(() => {
-    for (const item of stores) item.close()
+  context.after(async () => {
+    for (const item of stores) await item.close()
     rmSync(dir, { recursive: true, force: true })
   })
-  const open = () => {
-    const store = sandbox(file, { extractor: 'fixture', ...options })
+  const url = process.env.TEST_DATABASE_URL && await temporaryPostgres(context)
+  const settings = { extractor: 'fixture', ...options }
+  const open = async () => {
+    const store = url ? await postgresSandbox(url, settings) : sandbox(file, settings)
     stores.push(store)
     return store
   }
-  const store = open()
-  store.seedHistory()
+  const store = await open()
+  await store.seedHistory()
   return { store, open }
 }
 
 test('uploads all six source documents, preserves private bytes and the previous-week payment', async context => {
-  const { store, open } = database(context)
+  const { store, open } = await database(context)
   for (const [index, item] of fixture.replayCases.entries()) {
     const detail = await upload(store, index)
     assert.equal(detail.invoice.status, item.expectedStatus)
     assert.equal(detail.invoice.reasonCode, item.expectedReasonCode)
-    assert.deepEqual(store.budget(actor), item.expectedBudgetAfter)
-    assert.deepEqual(store.document(actor, detail.invoice.id).bytes, bytes(index))
+    assert.deepEqual(await store.budget(actor), item.expectedBudgetAfter)
+    assert.deepEqual((await store.document(actor, detail.invoice.id)).bytes, bytes(index))
     if (index === 2) {
       assert.equal(detail.duplicateOfId, fixture.trustedSeed.historicalPaidInvoiceId)
-      assert.throws(() => store.document(actor, detail.duplicateOfId), { status: 404, code: 'source_unavailable' })
+      await assert.rejects(() => store.document(actor, detail.duplicateOfId), { status: 404, code: 'source_unavailable' })
     }
   }
-  const reopened = open()
-  assert.equal(reopened.list(actor).items.length, 6)
-  assert.equal(reopened.budget(actor).remainingPaise, 1_750_000)
-  const page = reopened.list(actor, 2)
+  const reopened = await open()
+  assert.equal((await reopened.list(actor)).items.length, 6)
+  assert.equal((await reopened.budget(actor)).remainingPaise, 1_750_000)
+  const page = await reopened.list(actor, 2)
   assert.equal(page.items.length, 2)
-  assert.notEqual(reopened.list(actor, 2, page.nextCursor).items[0].id, page.items[0].id)
-  assert.throws(() => reopened.budget({ ...actor, merchant: 'different-shop' }), { status: 403 })
-  assert.throws(() => reopened.detail(actor, 'missing-id'), { status: 404 })
+  assert.notEqual((await reopened.list(actor, 2, page.nextCursor)).items[0].id, page.items[0].id)
+  await assert.rejects(() => reopened.budget({ ...actor, merchant: 'different-shop' }), { status: 403 })
+  await assert.rejects(() => reopened.detail(actor, 'missing-id'), { status: 404 })
 })
 
 test('retries, cross-format duplicates, and overlapping eligible payments preserve one receipt and the limit', async context => {
-  const { store, open } = database(context, { mandate: { ...fixture.sandboxMandate, weeklyLimitPaise: 2_000_000 } })
-  const other = open()
+  const { store, open } = await database(context, { mandate: { ...fixture.sandboxMandate, weeklyLimitPaise: 2_000_000 } })
+  const other = await open()
   const [first, second] = await Promise.all([upload(store, 0), upload(other, 1)])
   assert.deepEqual([first.invoice.status, second.invoice.status].sort(), ['blocked', 'paid'])
   const paid = first.invoice.status === 'paid' ? first : second
@@ -65,36 +68,36 @@ test('retries, cross-format duplicates, and overlapping eligible payments preser
     assert.equal(duplicate.invoice.reasonCode, 'duplicate_invoice')
     assert.equal(duplicate.duplicateOfId, first.invoice.id)
   }
-  assert.equal(store.budget(actor).spentPaise, paid.invoice.amountPaise)
-  assert.ok(store.budget(actor).remainingPaise >= 0)
+  assert.equal((await store.budget(actor)).spentPaise, paid.invoice.amountPaise)
+  assert.ok((await store.budget(actor)).remainingPaise >= 0)
 })
 
 test('supports authentication boundaries, stable reviews, and independent payee verification', async context => {
-  const { store } = database(context)
+  const { store } = await database(context)
   const detail = await upload(store, 3)
   const id = detail.invoice.id
   const expectedVersion = detail.invoice.version
-  assert.throws(() => store.review({ ...actor, role: 'viewer' }, id, 'review-000', { action: 'reject', expectedVersion }), { status: 403 })
-  assert.throws(() => store.review(actor, id, 'review-001', { action: 'approve', expectedVersion }), { status: 422, code: 'payee_changed' })
+  await assert.rejects(() => store.review({ ...actor, role: 'viewer' }, id, 'review-000', { action: 'reject', expectedVersion }), { status: 403 })
+  await assert.rejects(() => store.review(actor, id, 'review-001', { action: 'approve', expectedVersion }), { status: 422, code: 'payee_changed' })
   const review = { action: 'reject', expectedVersion, note: 'Checked with supplier.' }
-  const rejected = store.review(actor, id, 'review-002', review)
+  const rejected = await store.review(actor, id, 'review-002', review)
   assert.equal(rejected.invoice.status, 'rejected')
-  assert.deepEqual(store.review(actor, id, 'review-002', review), rejected)
-  assert.throws(() => store.review(actor, id, 'review-003', review), { status: 409, code: 'stale_review' })
-  assert.equal(store.budget(actor).spentPaise, 0)
+  assert.deepEqual(await store.review(actor, id, 'review-002', review), rejected)
+  await assert.rejects(() => store.review(actor, id, 'review-003', review), { status: 409, code: 'stale_review' })
+  assert.equal((await store.budget(actor)).spentPaise, 0)
 })
 
-test('reconciles the same reserved payment after reopening SQLite', async context => {
-  const { store, open } = database(context, { deferPayment: true })
+test('reconciles the same reserved payment after reopening the database', async context => {
+  const { store, open } = await database(context, { deferPayment: true })
   const pending = await upload(store, 0)
   assert.equal(pending.invoice.reasonCode, 'payment_unconfirmed')
-  assert.equal(store.budget(actor).reservedPaise, 1_850_000)
-  const reopened = open()
-  const confirmed = reopened.detail(actor, pending.invoice.id)
+  assert.equal((await store.budget(actor)).reservedPaise, 1_850_000)
+  const reopened = await open()
+  const confirmed = await reopened.detail(actor, pending.invoice.id)
   assert.equal(confirmed.invoice.status, 'paid')
-  assert.equal(reopened.budget(actor).reservedPaise, 0)
-  assert.equal(reopened.budget(actor).spentPaise, 1_850_000)
-  assert.deepEqual(reopened.detail(actor, pending.invoice.id), confirmed)
+  assert.equal((await reopened.budget(actor)).reservedPaise, 0)
+  assert.equal((await reopened.budget(actor)).spentPaise, 1_850_000)
+  assert.deepEqual(await reopened.detail(actor, pending.invoice.id), confirmed)
 })
 
 function makePdf(lines) {
@@ -118,7 +121,7 @@ function makePdf(lines) {
 }
 
 test('reads a new PDF without its fixture hash and holds a changed destination', async context => {
-  const { store } = database(context, { extractor: 'auto' })
+  const { store } = await database(context, { extractor: 'auto' })
   const source = makePdf(['Deshmukh Foods', 'Invoice number: NEW-304', 'Invoice date: 2026-12-07', 'Purchase order: PO-101', 'Payee reference: TEST-DEST-9904', 'Total due: INR 18,500'])
   const detail = await store.upload(actor, 'new-pdf-01', source, 'application/pdf')
   assert.equal(detail.invoice.invoiceNumber, 'NEW-304')
@@ -128,16 +131,16 @@ test('reads a new PDF without its fixture hash and holds a changed destination',
 })
 
 test('an eligible bill above a manual threshold can be explicitly approved', async context => {
-  const { store } = database(context, { mandate: { ...fixture.sandboxMandate, perPaymentOwnerApprovalAbovePaise: 500_000 } })
+  const { store } = await database(context, { mandate: { ...fixture.sandboxMandate, perPaymentOwnerApprovalAbovePaise: 500_000 } })
   const bill = await upload(store, 0)
   assert.equal(bill.invoice.reasonCode, 'owner_approval_required')
-  const result = store.review(actor, bill.invoice.id, 'review-approval', { action: 'approve', expectedVersion: bill.invoice.version })
+  const result = await store.review(actor, bill.invoice.id, 'review-approval', { action: 'approve', expectedVersion: bill.invoice.version })
   assert.equal(result.invoice.status, 'paid')
-  assert.equal(store.budget(actor).spentPaise, 1_850_000)
+  assert.equal((await store.budget(actor)).spentPaise, 1_850_000)
 })
 
 test('normalizes Devanagari digits and Hindi text-layer spacing', async context => {
-  const { store } = database(context, { extractor: 'document' })
+  const { store } = await database(context, { extractor: 'document' })
   const source = readFileSync('fixtures/dhanora/evaluation/documents/E02.pdf')
   const detail = await store.upload(actor, 'hindi-pdf-test', source, 'application/pdf')
   assert.equal(detail.invoice.invoiceNumber, 'HD-902')
@@ -146,7 +149,7 @@ test('normalizes Devanagari digits and Hindi text-layer spacing', async context 
 })
 
 test('owner approvals recheck available funds and permit spending exactly the remaining budget', async context => {
-  const { store } = database(context, {
+  const { store } = await database(context, {
     mandate: { ...fixture.sandboxMandate, weeklyLimitPaise: 1_850_000, perPaymentOwnerApprovalAbovePaise: 1 }
   })
   const first = await upload(store, 0)
@@ -155,19 +158,19 @@ test('owner approvals recheck available funds and permit spending exactly the re
   assert.equal(second.invoice.reasonCode, 'owner_approval_required')
 
   const approve = detail => ({ action: 'approve', expectedVersion: detail.invoice.version })
-  const paid = store.review(actor, first.invoice.id, 'approve-at-limit', approve(first))
+  const paid = await store.review(actor, first.invoice.id, 'approve-at-limit', approve(first))
   assert.ok(paid.sandboxPaymentId)
-  assert.equal(store.budget(actor).remainingPaise, 0)
-  assert.throws(() => store.review(actor, second.invoice.id, 'approve-after-limit', approve(second)),
+  assert.equal((await store.budget(actor)).remainingPaise, 0)
+  await assert.rejects(() => store.review(actor, second.invoice.id, 'approve-after-limit', approve(second)),
     { status: 422, code: 'budget_exceeded' })
-  const held = store.detail(actor, second.invoice.id)
+  const held = await store.detail(actor, second.invoice.id)
   assert.equal(held.invoice.status, 'held')
   assert.equal(held.sandboxPaymentId, null)
-  assert.equal(store.budget(actor).spentPaise, 1_850_000)
+  assert.equal((await store.budget(actor)).spentPaise, 1_850_000)
 })
 
 test('conflicting payable totals on a new supplier PDF hold the bill without moving the budget', async context => {
-  const { store } = database(context, { extractor: 'document' })
+  const { store } = await database(context, { extractor: 'document' })
   const source = makePdf(['Deshmukh Foods', 'Invoice number: CHECK-2026-118', 'Invoice date: 2026-12-08',
     'Purchase order: PO-101', 'Payee reference: ' + fixture.trustedSeed.suppliers[0].verifiedDestinationRef,
     'Total payable: INR 18,500', 'Total due: INR 19,500'])
@@ -176,33 +179,33 @@ test('conflicting payable totals on a new supplier PDF hold the bill without mov
   assert.equal(detail.invoice.reasonCode, 'extraction_uncertain')
   assert.equal(detail.invoice.amountPaise, null)
   assert.equal(detail.sandboxPaymentId, null)
-  assert.equal(store.budget(actor).remainingPaise, 5_000_000)
+  assert.equal((await store.budget(actor)).remainingPaise, 5_000_000)
 })
 
 test('the deskew tool recovers the changed destination case from a tilted image', async context => {
-  const { store } = database(context, { extractor: 'document' })
+  const { store } = await database(context, { extractor: 'document' })
   const detail = await store.upload(actor, 'tilted-shinde-image', readFileSync('scripts/fixtures/shinde-tilted.jpg'), 'image/jpeg')
   assert.equal(detail.invoice.reasonCode, 'payee_changed')
   assert.equal(detail.submittedDestination, '•••• 9999')
   assert.equal(detail.sandboxPaymentId, null)
-  assert.equal(store.budget(actor).spentPaise, 0)
+  assert.equal((await store.budget(actor)).spentPaise, 0)
 })
 
 const differentLayout = () => readFileSync('scripts/fixtures/alternate-order.pdf')
 
 test('a missing order question resumes the same bill and requires separate approval', async context => {
-  const { store } = database(context, { extractor: 'document' })
+  const { store } = await database(context, { extractor: 'document' })
   const first = await store.upload(actor, 'owner-follow-up', differentLayout(), 'application/pdf')
   assert.equal(first.investigation.answerField, 'purchaseOrderId')
   const id = first.invoice.id
   const answer = { action: 'clarify', expectedVersion: first.invoice.version, note: 'PO-101' }
-  const resolved = store.review(actor, id, 'printed-order', answer)
-  assert.deepEqual(store.review(actor, id, 'printed-order', answer), resolved)
-  assert.throws(() => store.review(actor, id, 'stale-order', answer), { status: 409 })
+  const resolved = await store.review(actor, id, 'printed-order', answer)
+  assert.deepEqual(await store.review(actor, id, 'printed-order', answer), resolved)
+  await assert.rejects(() => store.review(actor, id, 'stale-order', answer), { status: 409 })
   assert.equal(resolved.invoice.reasonCode, 'owner_approval_required')
   assert.equal(resolved.investigation.question, null)
-  assert.equal(store.budget(actor).spentPaise, 0)
-  assert.equal(store.review(actor, id, 'owner-authorized', { action: 'approve', expectedVersion: resolved.invoice.version }).invoice.status, 'paid')
+  assert.equal((await store.budget(actor)).spentPaise, 0)
+  assert.equal((await store.review(actor, id, 'owner-authorized', { action: 'approve', expectedVersion: resolved.invoice.version })).invoice.status, 'paid')
 })
 
 test('loopback vision protocol uses a second OCR observation and grounds a proposed order in the bill', async context => {
@@ -230,7 +233,7 @@ test('loopback vision protocol uses a second OCR observation and grounds a propo
   })
   process.env.DHANORA_VISION_MODEL = 'protocol-test-double'
   process.env.DHANORA_VISION_BASE_URL = 'http://127.0.0.1:' + server.address().port + '/v1'
-  const { store } = database(context, { extractor: 'agent' })
+  const { store } = await database(context, { extractor: 'agent' })
   const bill = await store.upload(actor, 'model-follow-up', differentLayout(), 'application/pdf')
   assert.deepEqual(calls.map(c => c.observation.canRetry), [true, false])
   assert.ok(calls.every(c => c.image && c.path === '/v1/chat/completions'))
@@ -238,7 +241,7 @@ test('loopback vision protocol uses a second OCR observation and grounds a propo
   assert.equal(bill.investigation.visionConsulted, true)
   assert.ok(bill.investigation.evidence.some(e => e.quote === 'Buyer ref: PO-101'))
   assert.equal(bill.invoice.reasonCode, 'owner_approval_required')
-  assert.equal(store.budget(actor).spentPaise, 0)
+  assert.equal((await store.budget(actor)).spentPaise, 0)
 })
 
 test('unsubstantiated vision text stays unresolved and an owner question stops the tool loop', async () => {
