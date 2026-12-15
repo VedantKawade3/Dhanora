@@ -2,7 +2,7 @@
 
 Dhanora checks supplier bills for an Indian shop before authorising a simulated payment. This repository runs the Next.js merchant workspace and the shared API consumed by [DhanoraAndroid](https://github.com/VedantKawade3/DhanoraAndroid). The demo uses Patil Kirana and a ₹50,000 limit for the week starting 7 December 2026, Asia/Kolkata.
 
-## Start the sandbox
+## Start the sandbox locally with SQLite
 
 Use Node.js 24 and npm. Install Poppler (`pdftotext` and `pdftoppm`) and Tesseract for unfamiliar documents. The supplied demo works with the built-in fixture adapter.
 
@@ -20,7 +20,40 @@ npm run dev
 
 Open http://localhost:3000 and enter the sandbox token. The completed seed includes all six demo bills. For an empty week, run `npm run seed -- before` and upload the PDFs in the order in [the fixture](docs/dhanora/shared/demo.json). The grocery JPEG can substitute for the first PDF. Each seed command resets the synthetic shop in the selected SQLite database, so run it with a dedicated local database.
 
-The application creates its SQLite schema at startup. SQLite holds payment intents, invoices, audit events, original upload bytes and idempotency records. The default file is `.data/sandbox.sqlite`. Set `DHANORA_DB` to an absolute path on a persistent private volume for a hosted single-server demo. Use a separately provisioned sandbox for each audience that needs independent state. The demo exposes one owner and one merchant.
+Without `DATABASE_URL`, local development uses `.data/sandbox.sqlite` or the file named by `DHANORA_DB`. The reset commands above are SQLite-only. Each deployment represents one synthetic merchant with one owner.
+
+## Deploy the shared API on Vercel with PostgreSQL
+
+1. Create a dedicated Neon database or Supabase project near your Vercel function region. Copy the pooled PostgreSQL connection string from Neon’s **Connect** dialog or Supabase’s **Connect → Transaction pooler**. Use the database password, URL-encoded if needed. The Supabase API keys and project HTTPS URL cannot connect to PostgreSQL.
+2. **If you need existing bills, import them before serving traffic.** Follow the import instructions below. For a new demo, skip the import. The first authenticated API request creates the private `dhanora` schema and the historical duplicate-detection record. The current demo week starts empty.
+3. In **Vercel → Project → Settings → Environment Variables**, add the following server secrets and settings to Production. Use a separate database or branch for preview deployments.
+
+   | Variable | Value |
+   | --- | --- |
+   | `DATABASE_URL` | Pooled PostgreSQL connection string. Remote connections verify TLS certificates and hostnames. |
+   | `DHANORA_SANDBOX_TOKEN` | Private random owner token of at least 24 characters. Keep the existing token to preserve client access. |
+   | `DHANORA_WEB_ORIGIN` | Exact public HTTPS origin without a trailing slash. |
+
+4. Deploy this revision using Node.js 24. Vercel requires `DATABASE_URL`. With the variable missing, ledger requests return 503. A failed PostgreSQL connection never switches to SQLite. Neither the browser nor Android needs database credentials. Never prefix these variables with `NEXT_PUBLIC_`.
+5. Upload a synthetic bill on the website and open it in Android using the same HTTPS API and owner token. Check the bill, budget and original document again after a redeploy. For a fresh database, the six sample bills in order should leave ₹17,500 available.
+
+The backend uses a small pool per running instance and transaction-scoped PostgreSQL locks per merchant. Uploads, duplicate claims, budget reservations, owner actions and request retries share one ledger. Keep the `dhanora` schema outside Supabase’s exposed schemas. The initial setup needs permission to create a schema. To limit runtime permissions, run `npm run db:migrate` with a setup role first, then grant the runtime role schema usage and table SELECT, INSERT and UPDATE.
+
+PostgreSQL provides persistence. Payments remain simulated. Vercel function payload limits can be lower than the app’s 10 MiB limit. Built-in demo fixtures work without OCR executables. Unfamiliar documents still need the extraction tools described above.
+
+### Import an existing SQLite ledger once
+
+Stop writes to the SQLite source and keep a backup. Use the live file with its WAL alongside it, or a consistent SQLite backup. Run `npm ci`, then set `DATABASE_URL` in your private local `.env.local` or shell. For the import you can use a direct URL to the same database. Run one of these commands before deploying.
+
+```sh
+# Existing ledger, including original bytes, reviews, receipts and retry keys
+npm run db:migrate -- --from-sqlite /absolute/path/to/sandbox.sqlite
+
+# Alternatively, create just the schema for an empty week
+npm run db:migrate
+```
+
+The importer reads one SQLite snapshot, checks row counts and commits all three tables together. It refuses to merge into any populated Dhanora ledger, including one already seeded by the API. If that happens, use a fresh database or branch. Keep the old file until the hosted data is verified. Once new writes begin on PostgreSQL, the original SQLite copy will be stale.
 
 ## Checks
 
@@ -29,6 +62,8 @@ npm test
 npm run build
 npm run test:http
 ```
+
+For PostgreSQL, run `npm run build`, then set `TEST_DATABASE_URL` to a loopback PostgreSQL server, for example `postgresql://postgres@127.0.0.1:5432/postgres`, using a local role with permission to create databases. Run `npm run test:postgres`. Tests create and drop their own randomly named databases. They never use the deployment’s `DATABASE_URL`. With `TEST_DATABASE_URL` set, the browser suite also exercises PostgreSQL.
 
 For the owner workflow in desktop and phone Chromium, install the test browser once with `npx playwright-core install chromium` and run `npm run test:browser` after the production build. Set `CHROMIUM_PATH` to use an existing Chromium binary. With English, Hindi and Marathi Tesseract data installed, `npm run test:evaluation` checks each labelled document’s amount, order, decision and receipt.
 

@@ -28,7 +28,7 @@ const describe = (observations) => {
 }
 
 try {
-  store.seedHistory()
+  await store.seedHistory()
   const observed = []
   for (const item of cases) {
     const png = item.file.endsWith('.png')
@@ -58,7 +58,7 @@ try {
     }
     manual = describe(rows)
   }
-  console.log(JSON.stringify({ version, app: describe(observed), manual, budget: store.budget(demoActor), cases: observed }, null, 2))
+  console.log(JSON.stringify({ version, app: describe(observed), manual, budget: await store.budget(demoActor), cases: observed }, null, 2))
 } finally {
   store.close()
   rmSync(folder, { recursive: true, force: true })
