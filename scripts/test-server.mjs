@@ -1,3 +1,4 @@
+import { temporaryPostgres } from './test-database.mjs'
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -14,12 +15,20 @@ export async function startSandbox(context) {
   const origin = 'http://127.0.0.1:' + port
   const temp = mkdtempSync(join(tmpdir(), 'dhanora-http-'))
   const token = randomBytes(24).toString('hex')
-  const server = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'start', '--hostname', '127.0.0.1', '--port', String(port)], {
-    env: { ...process.env, DHANORA_DB: join(temp, 'db.sqlite'), DHANORA_WEB_ORIGIN: origin, DHANORA_SANDBOX_TOKEN: token, DHANORA_EXTRACTOR: 'auto', DHANORA_DEFER_PAYMENT: '0' },
+  let server, exited
+  context.after(async () => {
+    if (server) {
+      server.kill()
+      await exited
+    }
+    rmSync(temp, { recursive: true, force: true })
+  })
+  const databaseUrl = process.env.TEST_DATABASE_URL ? await temporaryPostgres(context) : ''
+  server = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'start', '--hostname', '127.0.0.1', '--port', String(port)], {
+    env: { ...process.env, DATABASE_URL: databaseUrl, VERCEL: databaseUrl ? '1' : '0', DHANORA_DB: join(temp, 'db.sqlite'), DHANORA_WEB_ORIGIN: origin, DHANORA_SANDBOX_TOKEN: token, DHANORA_EXTRACTOR: 'auto', DHANORA_DEFER_PAYMENT: '0' },
     stdio: 'ignore'
   })
-  const exited = new Promise(resolve => server.once('exit', resolve))
-  context.after(async () => { server.kill(); await exited; rmSync(temp, { recursive: true, force: true }) })
+  exited = new Promise(resolve => server.once('exit', resolve))
   const send = (path, init) => fetch(origin + path, init)
   for (let attempt = 0; ; attempt++) {
     try {
