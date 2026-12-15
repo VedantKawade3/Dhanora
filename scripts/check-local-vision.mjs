@@ -16,7 +16,7 @@ try {
   assert.equal(investigation.visionConsulted, true, 'A local model must respond for this check to pass.')
   assert.ok(investigation.evidence.some(item => item.quote === 'Buyer ref: PO-101'), 'Expected a grounded order reference from the local model.')
   assert.equal(invoice.reasonCode, 'owner_approval_required')
-  assert.equal(store.budget(demoActor).spentPaise, 0)
+  assert.equal((await store.budget(demoActor)).spentPaise, 0)
 } finally {
   store.close()
   rmSync(dir, { recursive: true, force: true })
