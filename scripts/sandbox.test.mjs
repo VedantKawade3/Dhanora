@@ -262,3 +262,71 @@ test('unsubstantiated vision text stays unresolved and an owner question stops t
     assert.equal(reads, action.action === 'ask_owner' ? 0 : 1)
   }
 })
+
+test('approved label memory survives reopening, reads new evidence and never waives approval', async context => {
+  const { store,open } = await database(context,{extractor:'document'})
+  const add=(repo,key,label='Buyer ref',value='PO-101')=>repo.upload(actor,key,makePdf([
+    'Deshmukh Foods','Invoice number: '+key,'Invoice date: 2026-12-07',label+': '+value,
+    'Payee reference: TEST-DEST-4101','Total payable: INR 18,500'
+  ]),'application/pdf')
+  const bill=await add(store,'LEARN-001')
+  const id=bill.invoice.id
+  const clarified=await store.review(actor,id,'teach-order',{action:'clarify',expectedVersion:bill.invoice.version,note:'PO-101'})
+  assert.equal((await add(store,'LEARN-002')).investigation.answerField,'purchaseOrderId')
+  await store.review(actor,id,'confirm-order',{action:'approve',expectedVersion:clarified.invoice.version})
+  const next=await open()
+  const learned=await add(next,'LEARN-003')
+  assert.equal(learned.investigation.memory.label,'buyer ref')
+  assert.equal(learned.invoice.reasonCode,'owner_approval_required')
+  assert.equal(learned.sandboxPaymentId,null)
+  const wrong=await add(next,'LEARN-004','Buyer ref','PO-777')
+  assert.equal(wrong.invoice.reasonCode,'po_mismatch')
+  assert.equal(wrong.investigation.evidence[0].quote,'Buyer ref: PO-777')
+  assert.equal((await next.budget(actor)).spentPaise,1850000)
+})
+
+test('local image and text inference selects a reread, and risk agent flags the payee', async context=>{
+  const {store}=await database(context,{extractor:'auto'})
+  const bill=await store.upload(actor,'photo-test',readFileSync('scripts/fixtures/shinde-tilted.jpg'),'image/jpeg')
+  assert.equal(bill.investigation.routing.action,'read_again')
+  assert.equal(bill.invoice.reasonCode,'payee_changed')
+  assert.deepEqual(bill.agents.map(a=>a.agent),['Risk'])
+  assert.match(bill.agents[0].message,/Destination/)
+  const {features,predict,size}=await import('../lib/page-model.mjs')
+  const blank=Buffer.alloc(size*size,255)
+  const image=Buffer.from(blank)
+  for(let i=0;i<8;i++)image.fill(0,500+i*size*10,600+i*size*10)
+  const text='Invoice 101 '.repeat(12)
+  assert.equal(predict(features(blank,0,text)),'ask_owner')
+  assert.equal(predict(features(image,0,text)),'report')
+  assert.equal(predict(features(image,2,text)),'read_again')
+})
+
+test('agent handoffs, scoped multilingual follow-ups, affordability and read-only boundary', async context=>{
+  const {store}=await database(context)
+  const first=await upload(store,0)
+  assert.deepEqual(first.agents.map(a=>a.agent),['Risk','Cash flow'])
+  const changed=await upload(store,3)
+  const before=await store.budget(actor)
+  const ask=(message,context)=>store.ask(actor,{message,context})
+  const reply=await ask('Which bills need review?')
+  assert.deepEqual(reply.context,[changed.invoice.id])
+  assert.match((await ask('Why?',reply.context)).answer,/destination changed/)
+  assert.match((await ask('Can I afford it?',reply.context)).answer,/25,500/)
+  assert.match((await ask('कितना बाकी है?')).answer,/उपलब्ध.*31,500/)
+  assert.match((await ask('किती शिल्लक आहे?')).answer,/शिल्लक.*31,500/)
+  assert.match((await ask('Can I afford ₹5,000?')).answer,/26,500/)
+  assert.match((await ask('Approve the payment')).answer,/cannot/)
+  await assert.rejects(ask('x'.repeat(501)),{status:400})
+  await assert.rejects(store.ask({...actor,merchant:'other'},{message:'budget'}),{status:403})
+  assert.deepEqual(await store.budget(actor),before)
+})
+
+test('cash agent warns about competing approvals without reserving held amounts', async context=>{
+  const {store}=await database(context,{mandate:{...fixture.sandboxMandate,weeklyLimitPaise:3000000,perPaymentOwnerApprovalAbovePaise:1}})
+  const first=await upload(store,0)
+  const other=await upload(store,1)
+  assert.equal(first.invoice.reasonCode,'owner_approval_required')
+  assert.match(other.agents[1].message,/exceed that by ₹2,500/)
+  assert.equal((await store.budget(actor)).remainingPaise,3000000)
+})

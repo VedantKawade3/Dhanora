@@ -24,6 +24,7 @@ import {
   Wallet,
   X
 } from 'lucide-react'
+import { Assistant } from './ui/assistant'
 import { BrandLogo, Storefront, SupplierIcon } from './ui/icons'
 import { BudgetMeter, MoneyAmount, SegmentedControl, StatusChip, ease } from './ui/primitives'
 import { useSwipe } from './ui/use-swipe'
@@ -570,6 +571,12 @@ export default function Workspace() {
               <Storefront />
             </div>
           </section>
+        )}
+        {(view === 'overview' || view === 'budget') && csrf && (
+          <Assistant mr={mr} open={openBill} ask={(message,context)=>request('/api/v1/assistant',{
+            method:'POST', headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},
+            body:JSON.stringify({message,context,language})
+          })}/>
         )}
         <motion.div
           key={view}

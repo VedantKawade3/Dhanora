@@ -249,6 +249,12 @@ export function BillDetailSheet({
           </div>
         )}
 
+        {detail.agents?.length ? (
+          <section className="tile">
+            <h3>{mr ? 'एजंट तपासणी' : 'Agent checks'}</h3>
+            {detail.agents.map(item=><p key={item.agent}><b>{item.agent}</b> · {item.message}</p>)}
+          </section>
+        ) : null}
         {detail.investigation && (
           <section className="tile">
             <h3>{lang === 'mr' ? 'बिलाची तपासणी' : 'Invoice investigation'}</h3>
