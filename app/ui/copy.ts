@@ -16,6 +16,7 @@ export type Invoice = {
 }
 
 export type Detail = {
+  agents?: { agent: string; message: string }[]
   investigation?: {
     question: string | null
     questionMr?: string | null

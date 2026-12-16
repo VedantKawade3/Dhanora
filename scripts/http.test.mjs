@@ -39,6 +39,14 @@ test('web session and Android bearer observe and review the same six uploads', {
   for (const headers of [bearer, web]) {
     assert.deepEqual(await (await send('/api/v1/budget', { headers })).json(), fixture.completedSnapshot.budget)
   }
+  const ask = (headers,message) => send('/api/v1/assistant',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({message})})
+  assert.equal((await ask({},'budget')).status,401)
+  assert.equal((await ask(web,'budget')).status,403)
+  assert.equal((await ask(webWrite,'x'.repeat(9000))).status,413)
+  assert.equal((await ask(bearer,' ')).status,400)
+  const shared = await (await ask(webWrite,'budget')).json()
+  assert.match(shared.answer,/17,500/)
+  assert.deepEqual(await (await ask(bearer,'budget')).json(),shared)
   const bill = invoices[3].invoice
   const reviewUrl = '/api/v1/invoices/' + bill.id + '/review'
   const review = action => send(reviewUrl, {
@@ -52,4 +60,28 @@ test('web session and Android bearer observe and review the same six uploads', {
   assert.equal(webDetail.invoice.status, 'rejected')
   assert.ok(webDetail.audit.some(event => event.code === 'owner_reject'))
   assert.equal((await (await send('/api/v1/budget', { headers: web })).json()).remainingPaise, 1_750_000)
+})
+
+test('packaged OCR catches the changed payee with native document tools unavailable', {timeout:30000}, async context => {
+  const oldPath=process.env.PATH, runtime=process.env.DHANORA_DOCUMENT_RUNTIME
+  let server
+  try {
+    process.env.PATH = ''
+    process.env.DHANORA_DOCUMENT_RUNTIME = 'portable'
+    server = await startSandbox(context)
+  } finally {
+    process.env.PATH = oldPath
+    if(runtime==null)delete process.env.DHANORA_DOCUMENT_RUNTIME
+    else process.env.DHANORA_DOCUMENT_RUNTIME=runtime
+  }
+  const form=new FormData()
+  form.set('file',new Blob([readFileSync('scripts/fixtures/shinde-tilted.jpg')],{type:'image/jpeg'}),'tilted.jpg')
+  const result=await server.send('/api/v1/invoices',{method:'POST',body:form,headers:{
+    Authorization:'Bearer '+server.token,'Idempotency-Key':randomUUID()
+  }})
+  assert.equal(result.status,202)
+  const bill=await result.json()
+  assert.equal(bill.investigation.routing.action,'read_again')
+  assert.equal(bill.invoice.reasonCode,'payee_changed')
+  assert.equal(bill.sandboxPaymentId,null)
 })

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright-core'
@@ -188,4 +189,37 @@ test('phone and tablet share a swipeable dock that skips Add bill', async contex
   } finally {
     await browser.close()
   }
+})
+
+test('Ask Dhanora reads the same ledger on desktop and phone and supports follow-ups', async context=>{
+  const {origin,token}=await startSandbox(context)
+  const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH})
+  try {
+    const page=await browser.newPage({reducedMotion:'reduce'})
+    page.setDefaultTimeout(6500)
+    await page.goto(origin)
+    await page.getByLabel('Sandbox session token').fill(token)
+    await page.getByRole('button',{name:'Open workspace'}).click()
+    await page.getByRole('button',{name:/Ask Dhanora/}).waitFor()
+    const upload=await page.request.post(origin+'/api/v1/invoices',{
+      headers:{Authorization:'Bearer '+token,'Idempotency-Key':'changed-payee-chat'},
+      multipart:{file:{name:'test.pdf',mimeType:'application/pdf',buffer:readFileSync('fixtures/dhanora/shared/samples/04-changed-payee.pdf')}}
+    })
+    assert.equal(upload.status(),202)
+    for(const width of [1440,390]){
+      await page.setViewportSize({width,height:844})
+      await page.reload()
+      await page.getByRole('button',{name:/Ask Dhanora/}).click()
+      const dialog=page.getByRole('dialog',{name:'Ask Dhanora'})
+      await dialog.getByText('Which bills need review?').click()
+      await dialog.getByText('Why?',{exact:true}).click()
+      await dialog.getByText(/destination changed/).last().waitFor()
+      await dialog.getByRole('textbox').fill('Can I afford ₹5,000?')
+      await dialog.getByRole('button',{name:'Send question'}).click()
+      await dialog.getByText(/45,000/).waitFor()
+      assert.ok(await dialog.evaluate(d=>d.scrollWidth<=d.clientWidth))
+      await dialog.getByRole('button',{name:/Shinde/}).last().click()
+      await page.getByRole('dialog',{name:'Shinde Packaging'}).getByText('Agent checks').waitFor()
+    }
+  } finally {await browser.close()}
 })

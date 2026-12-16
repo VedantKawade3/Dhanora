@@ -45,6 +45,23 @@ export async function POST(request: NextRequest, context: Context) {
     const { segments = [] } = await context.params
     const key = request.headers.get('idempotency-key')
     const store = await service()
+    if (segments.length === 1 && segments[0] === 'assistant') {
+      const reader = request.body?.getReader()
+      if (!reader) throw new ApiError(400,'invalid_question','Enter a question.')
+      const parts: Uint8Array[] = []
+      let length = 0
+      while (true) {
+        const {value,done} = await reader.read()
+        if (done) break
+        length += value.length
+        if (length > 8192) {
+          await reader.cancel()
+          throw new ApiError(413,'question_too_large','Shorten this question.')
+        }
+        parts.push(value)
+      }
+      return json(await store.ask(actor,await new Response(Buffer.concat(parts)).json().catch(()=>null)))
+    }
     if (segments.length === 1 && segments[0] === 'invoices') {
       if (Number(request.headers.get('content-length') ?? 0) > maxBytes + 65536) {
         throw new ApiError(413, 'file_too_large', 'Choose a file up to 10 MiB.')
