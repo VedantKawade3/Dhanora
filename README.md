@@ -109,3 +109,32 @@ Use synthetic bills only. On Overview or Budget choose **Ask Dhanora**. Try “W
 - For durable correction memory, submit `scripts/fixtures/alternate-order.pdf`, answer PO-101, then approve if eligible. A later invoice from that supplier with the same unambiguous printed label can reuse its meaning. Only a settled owner correction teaches a purchase order or date label. The new printed value still needs approval. The same invoice stays blocked as a duplicate. No payee, amount, previous value, or payment permission is transferred. Memory derives from the shop’s ledger and survives backend restarts without a new schema. A local reset clears it.
 - For a safety demo, upload `scripts/fixtures/shinde-tilted.jpg`. The image retry should expose the changed destination and hold the payment. Open its agent checks. The agent cannot override this hold.
 - After building, run `npm run test:http` for the packaged OCR test with executable search disabled. Use `DHANORA_DOCUMENT_RUNTIME=portable npm run test:browser` for the hosted reader path. Seed scripts explicitly use fixtures. Upload a fresh bill for live inference. Previously stored bills keep their original audit trails.
+
+## Verify live SmolVLM2 transcription
+
+The optional [local adapter](scripts/vision/smolvlm-adapter.mjs) supports purchase order references on synthetic invoices. It sends the image and a question to the model. It accepts a generated reference only when it matches a single labeled line in the independently extracted text. Dhanora then checks the evidence and requires owner approval. A blank page can produce invented digits, so keep the grounding checks enabled.
+
+Use [llama.cpp](https://github.com/ggml-org/llama.cpp/releases/tag/b13378) and the two model files from [SmolVLM2-2.2B-Instruct-GGUF](https://huggingface.co/ggml-org/SmolVLM2-2.2B-Instruct-GGUF). Keep the model files outside the repository. Run the following from their directory.
+
+```sh
+llama-server --host 127.0.0.1 --port 11434 --alias SmolVLM2-2.2B-Instruct \
+  -m SmolVLM2-2.2B-Instruct-Q4_K_M.gguf --mmproj mmproj-SmolVLM2-2.2B-Instruct-Q8_0.gguf \
+  -t 4 -tb 4 -np 1 -c 8192 --no-webui --no-warmup --offline
+```
+
+From the web root after installing dependencies and building, run the two checks below. They start temporary adapters, use disposable ledgers and write local evidence files. The first check uses the native document tools. The second uses packaged tools and Chromium. Set `CHROMIUM_PATH` if Chromium is outside `/usr/bin/chromium`.
+
+```sh
+node scripts/vision/verify-smolvlm.mjs
+DHANORA_DOCUMENT_RUNTIME=portable node scripts/vision/verify-web.mjs
+```
+
+The service check verifies the supplied order, a changed order, an attempted approval override, a blank image and mismatched evidence. The browser check verifies that the owner sees the quoted reference and a separate approval step with no reservation.
+
+For manual testing, start `node scripts/vision/smolvlm-adapter.mjs` in the web root. In another terminal run the command below with your local sandbox configured, then upload `scripts/fixtures/alternate-order.pdf`.
+
+```sh
+DHANORA_VISION_MODEL=SmolVLM2-2.2B-Instruct DHANORA_VISION_BASE_URL=http://127.0.0.1:11435/v1 npm run start
+```
+
+Keep both services on loopback and stop them after testing. This setup runs on the backend computer. A Vercel deployment cannot reach a workstation’s loopback server.
