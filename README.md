@@ -4,7 +4,7 @@ Dhanora checks supplier bills for an Indian shop before authorising a simulated 
 
 ## Start the sandbox locally with SQLite
 
-Use Node.js 24 and npm. Install Poppler (`pdftotext` and `pdftoppm`) and Tesseract for unfamiliar documents. The supplied demo works with the built-in fixture adapter.
+Use Node.js 24 and npm. The portable reader bundles PDFium, Sharp, Tesseract.js and local OCR language data. Set `DHANORA_DOCUMENT_RUNTIME=portable` to use it locally. The native path uses Poppler, ImageMagick and Tesseract.
 
 ```sh
 npm ci
@@ -39,7 +39,7 @@ Without `DATABASE_URL`, local development uses `.data/sandbox.sqlite` or the fil
 
 The backend uses a small pool per running instance and transaction-scoped PostgreSQL locks per merchant. Uploads, duplicate claims, budget reservations, owner actions and request retries share one ledger. Keep the `dhanora` schema outside Supabase’s exposed schemas. The initial setup needs permission to create a schema. To limit runtime permissions, run `npm run db:migrate` with a setup role first, then grant the runtime role schema usage and table SELECT, INSERT and UPDATE.
 
-PostgreSQL provides persistence. Payments remain simulated. Vercel function payload limits can be lower than the app’s 10 MiB limit. Built-in demo fixtures work without OCR executables. Unfamiliar documents still need the extraction tools described above.
+PostgreSQL provides persistence. Payments remain simulated. Vercel function payload limits can be lower than the app’s 10 MiB limit. Vercel uses the packaged document reader. Use the Node.js runtime. Allow time and memory for a rendered page and up to two OCR passes.
 
 ### Import an existing SQLite ledger once
 
@@ -69,7 +69,7 @@ For the owner workflow in desktop and phone Chromium, install the test browser o
 
 The service tests cover the six verified fixtures, private originals, reservations after reopening SQLite, payment and review retries, a stale review, unauthorised merchant access, competing payments, bank-detail mismatches, and an unfamiliar PDF. The HTTP test starts an isolated production server and proves that bearer and cookie clients see the same uploaded bills, budget and owner actions. Test commands run with synthetic documents.
 
-The default extractor checks packaged sample hashes and then tries Poppler text or Tesseract OCR for unfamiliar uploads. `DHANORA_EXTRACTOR=fixture` disables real reads, while `DHANORA_EXTRACTOR=document` reads every document normally. `DHANORA_OCR_LANG=eng+hin+mar` enables those Tesseract languages if their trained data is installed. Uncertain fields hold the bill for review. The document reader supports the supplied labelled layouts. Order matching compares supplier, order reference and total. Item-level reconciliation across arbitrary supplier formats remains future work.
+The default extractor reads supplied samples and unfamiliar uploads from the document itself. `DHANORA_EXTRACTOR=fixture` disables real reads, while `DHANORA_EXTRACTOR=document` reads every document normally. `DHANORA_OCR_LANG=eng+hin+mar` enables those Tesseract languages if their trained data is installed. Uncertain fields hold the bill for review. The document reader supports the supplied labelled layouts. Order matching compares supplier, order reference and total. Item-level reconciliation across arbitrary supplier formats remains future work.
 
 `DHANORA_DEFER_PAYMENT=1` leaves a recoverable sandbox reservation on submit. Fetching its invoice detail reconciles the same payment intent. The simulator has no real gateway credentials.
 
@@ -97,3 +97,44 @@ DHANORA_VISION_BASE_URL=http://127.0.0.1:11434/v1
 Restart the backend. In the default auto mode, configuring a model sends uploads through document inspection, including demo files. The model receives the page image and observed document text over loopback. It can request one additional OCR pass, submit fields with source quotes or flag an unreadable field. The invoice detail records the investigation. Only source-grounded proposed values enter policy checks. A value supplied by the model requires separate owner approval for an eligible payment. A model outage falls back to local document tools and is recorded in the investigation.
 
 Run `node --env-file=.env.local scripts/check-local-vision.mjs` to check inference against the local model with a synthetic invoice in a temporary database. It fails unless a model actually responds and supplies the expected grounded order reference. The ordinary service suite includes a separate protocol test using a test double, a rotated Shinde photo and a same-bill owner clarification.
+
+
+## Agent workflow and Ask Dhanora
+
+Use synthetic bills only. On Overview or Budget choose **Ask Dhanora**. Try “Which bills need review?”, then “Why?” or “Can I afford them?”. Tap a result to inspect the original decision. The assistant also handles questions such as “किती शिल्लक आहे?” and “कितना बाकी है?”. It supports a bounded set of intents, not arbitrary financial advice. Weekly headroom reflects simulated payments and reservations. An estimate cannot establish whether a bill is safe to pay.
+
+- Both clients call `POST /api/v1/assistant` with JSON such as `{"message":"Which bills need review?","language":"en","context":[]}`. Use the existing cookie plus CSRF header or Android bearer. The answer contains `answer`, `bills` (ID and label), and `context` (up to six bill IDs). Pass those IDs on the next turn. The server resolves them again in the authenticated shop and week. It never takes monetary values from the client as ledger facts. Conversation history stays in client memory.
+- The invoice agent uses **Dhanora Page v1**, a small softmax classifier trained on rendered synthetic invoices and simulated extraction observations. It combines image contrast, ink coverage, orientation, text length and missing fields to recommend reporting, rereading or asking for help. It cannot generate fields or authorize payments. Run `node scripts/train-page.mjs` with ImageMagick and DejaVu Sans to regenerate weights. Its synthetic holdout only checks the training recipe. The separate optional vision-language model supplies quoted fields when configured on the backend computer.
+- The coordinator asks the risk agent to check duplicate claims, registered destinations and orders. On complete matching evidence the cash-flow agent projects weekly headroom, including a warning if other approvals would take the shop over budget. These specialists use deterministic read tools. The independent payment engine rechecks eligibility under the shop lock. Invoice details expose `agents`, `investigation.routing`, evidence, and an audit log.
+- For durable correction memory, submit `scripts/fixtures/alternate-order.pdf`, answer PO-101, then approve if eligible. A later invoice from that supplier with the same unambiguous printed label can reuse its meaning. Only a settled owner correction teaches a purchase order or date label. The new printed value still needs approval. The same invoice stays blocked as a duplicate. No payee, amount, previous value, or payment permission is transferred. Memory derives from the shop’s ledger and survives backend restarts without a new schema. A local reset clears it.
+- For a safety demo, upload `scripts/fixtures/shinde-tilted.jpg`. The image retry should expose the changed destination and hold the payment. Open its agent checks. The agent cannot override this hold.
+- After building, run `npm run test:http` for the packaged OCR test with executable search disabled. Use `DHANORA_DOCUMENT_RUNTIME=portable npm run test:browser` for the hosted reader path. Seed scripts explicitly use fixtures. Upload a fresh bill for live inference. Previously stored bills keep their original audit trails.
+
+## Verify live SmolVLM2 transcription
+
+The optional [local adapter](scripts/vision/smolvlm-adapter.mjs) supports purchase order references on synthetic invoices. It sends the image and a question to the model. It accepts a generated reference only when it matches a single labeled line in the independently extracted text. Dhanora then checks the evidence and requires owner approval. A blank page can produce invented digits, so keep the grounding checks enabled.
+
+Use [llama.cpp](https://github.com/ggml-org/llama.cpp/releases/tag/b13378) and the two model files from [SmolVLM2-2.2B-Instruct-GGUF](https://huggingface.co/ggml-org/SmolVLM2-2.2B-Instruct-GGUF). Keep the model files outside the repository. Run the following from their directory.
+
+```sh
+llama-server --host 127.0.0.1 --port 11434 --alias SmolVLM2-2.2B-Instruct \
+  -m SmolVLM2-2.2B-Instruct-Q4_K_M.gguf --mmproj mmproj-SmolVLM2-2.2B-Instruct-Q8_0.gguf \
+  -t 4 -tb 4 -np 1 -c 8192 --no-webui --no-warmup --offline
+```
+
+From the web root after installing dependencies and building, run the two checks below. They start temporary adapters, use disposable ledgers and write local evidence files. The first check uses the native document tools. The second uses packaged tools and Chromium. Set `CHROMIUM_PATH` if Chromium is outside `/usr/bin/chromium`.
+
+```sh
+node scripts/vision/verify-smolvlm.mjs
+DHANORA_DOCUMENT_RUNTIME=portable node scripts/vision/verify-web.mjs
+```
+
+The service check verifies the supplied order, a changed order, an attempted approval override, a blank image and mismatched evidence. The browser check verifies that the owner sees the quoted reference and a separate approval step with no reservation.
+
+For manual testing, start `node scripts/vision/smolvlm-adapter.mjs` in the web root. In another terminal run the command below with your local sandbox configured, then upload `scripts/fixtures/alternate-order.pdf`.
+
+```sh
+DHANORA_VISION_MODEL=SmolVLM2-2.2B-Instruct DHANORA_VISION_BASE_URL=http://127.0.0.1:11435/v1 npm run start
+```
+
+Keep both services on loopback and stop them after testing. This setup runs on the backend computer. A Vercel deployment cannot reach a workstation’s loopback server.
