@@ -5,3 +5,6 @@ node_modules/
 !.env.example
 next-env.d.ts
 *.tsbuildinfo
+/vision-proof.json
+/vision-web.json
+/vision-web.png
