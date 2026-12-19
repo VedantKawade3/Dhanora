@@ -6,37 +6,32 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "next dev",
+    "dev": "npm run build && python -m uvicorn api.index:app --reload",
     "build": "next build",
-    "start": "next start",
-    "db:migrate": "node --env-file-if-exists=.env.local scripts/migrate.mjs",
-    "test:postgres": "node --test scripts/postgres.test.mjs scripts/sandbox.test.mjs scripts/http.test.mjs",
-    "seed": "node --env-file-if-exists=.env.local scripts/seed.mjs",
-    "test": "node --test scripts/sandbox.test.mjs",
+    "start": "python -m uvicorn api.index:app",
+    "db:migrate": "python -m backend.db",
+    "test:postgres": "python -m pytest tests && node --test scripts/http.test.mjs",
+    "test": "python -m pytest tests",
     "test:browser": "node --test scripts/browser.test.mjs",
     "test:http": "node --test scripts/http.test.mjs",
     "test:evaluation": "node --test scripts/evaluation.test.mjs",
-    "evaluate": "node scripts/evaluate.mjs"
+    "evaluate": "python -m backend.simulation",
+    "benchmark": "python -m backend.benchmark",
+    "verify": "npm run build && npm test && npm run test:evaluation && npm run test:http && npm run test:browser && npm run benchmark"
   },
   "dependencies": {
-    "@hyzyla/pdfium": "3.0.1",
-    "@tesseract.js-data/eng": "1.0.0",
-    "@tesseract.js-data/hin": "1.0.0",
-    "@tesseract.js-data/mar": "1.0.0",
     "lucide-react": "^1.91.0",
     "motion": "^15.0.2",
     "next": "16.5.0",
-    "pg": "^8.23.1",
     "react": "19.2.4",
-    "react-dom": "19.2.4",
-    "sharp": "0.35.6",
-    "tesseract.js": "7.0.0"
+    "react-dom": "19.2.4"
   },
   "devDependencies": {
     "@types/node": "^24",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "playwright-core": "1.65.2",
-    "typescript": "^5.9"
+    "typescript": "^5.9",
+    "pg": "^8.23.1"
   }
 }

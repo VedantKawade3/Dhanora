@@ -8,3 +8,11 @@ next-env.d.ts
 /vision-proof.json
 /vision-web.json
 /vision-web.png
+
+out/
+.vercel/
+.venv/
+.pytest_cache/
+.ruff_cache/
+__pycache__/
+*.pyc

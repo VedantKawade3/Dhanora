@@ -7,6 +7,7 @@ import { initials } from './copy'
 export type Shop = { id: string; name: string; weeklyLimitPaise: number; paused: boolean; notice: string }
 export type Directory = {
   items: Shop[]
+  role: string
   canCreate: boolean
   supplierOptions: { id: string; name: string }[]
 }

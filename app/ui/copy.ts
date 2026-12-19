@@ -8,6 +8,7 @@ export type Invoice = {
   supplierName: string | null
   invoiceNumber: string | null
   amountPaise: number | null
+  paidPaise?: number
   status: string
   reasonCode: string
   summary: string
@@ -33,6 +34,7 @@ export type Detail = {
   duplicateOfId: string | null
   sandboxPaymentId: string | null
   hasSourceDocument: boolean
+  hasEvidenceImage?: boolean
 }
 
 export type Budget = {
@@ -109,7 +111,7 @@ export const copy = {
     openQueue: 'Open queue',
     seeAll: 'See all',
     nothingNeedsDecision: 'Nothing needs your decision. New bills that need you will show up here.',
-    select: 'Choose a PDF, JPEG or PNG up to 10 MiB.',
+    select: 'Choose a PDF, JPEG or PNG up to 4 MB.',
     chooseAnother: 'Choose another',
     dropHint: 'Drop a bill here, or click to browse',
     whatHappensNext: 'What happens next',
@@ -188,7 +190,7 @@ export const copy = {
     openQueue: 'सर्व पहा', // TODO: review Marathi
     seeAll: 'सर्व पहा', // TODO: review Marathi
     nothingNeedsDecision: 'निर्णयासाठी कोणतेही बिल नाही. नवीन बिले येथे दिसतील.', // TODO: review Marathi
-    select: '१० MiB पर्यंत PDF, JPEG किंवा PNG निवडा.',
+    select: '४ MB पर्यंत PDF, JPEG किंवा PNG निवडा.',
     chooseAnother: 'दुसरे निवडा', // TODO: review Marathi
     dropHint: 'बिल येथे सोडा किंवा निवडण्यासाठी क्लिक करा', // TODO: review Marathi
     whatHappensNext: 'पुढे काय होईल', // TODO: review Marathi
