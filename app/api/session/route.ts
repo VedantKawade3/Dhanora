@@ -1,13 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { ApiError } from '../../../lib/sandbox.mjs'
-import { authenticate, checkOrigin, errorResponse, json, matches, requestOrigin, sessionStatus } from '../../../lib/http.mjs'
+import { checkOrigin, errorResponse, json, requestOrigin, sessionStatus } from '../../../lib/http.mjs'
 
 export const runtime = 'nodejs'
 
-export function GET(request: NextRequest) {
+export async function GET(request: NextRequest) {
   try {
-    authenticate(request)
-    return json(sessionStatus())
+    return json(await sessionStatus(request))
   } catch (error) {
     return errorResponse(error)
   }
@@ -17,15 +15,10 @@ export async function POST(request: NextRequest) {
   try {
     checkOrigin(request)
     const input = await request.json().catch(() => null)
-    const configured = process.env.DHANORA_SANDBOX_TOKEN
-    if (!configured || configured.length < 24) {
-      throw new ApiError(503, 'sandbox_unconfigured', 'Set a sandbox session token of at least 24 characters.')
-    }
-    if (typeof input?.token !== 'string' || !matches(input.token, configured)) {
-      throw new ApiError(401, 'unauthenticated', 'Check your sandbox session token.')
-    }
-    const response = NextResponse.json(sessionStatus(), { headers: { 'Cache-Control': 'private, no-store' } })
-    response.cookies.set('dhanora_session', configured, {
+    const token = typeof input?.token === 'string' ? input.token : ''
+    const session = await sessionStatus(token, input?.adminOnly === true)
+    const response = NextResponse.json(session, { headers: { 'Cache-Control': 'private, no-store' } })
+    response.cookies.set('dhanora_session', token, {
       httpOnly: true,
       sameSite: 'strict',
       secure: requestOrigin(request).startsWith('https://'),

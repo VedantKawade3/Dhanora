@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite'
 
 const tables = {
+  shops: 'merchant, name_key, profile, access_hash, revision',
   invoices: 'merchant, id, received, week, obligation, detail, fields, mime, source',
   payments: 'merchant, obligation, invoice, week, amount, intent, state',
   operations: 'merchant, actor, operation, key, fingerprint, result'
@@ -14,12 +15,14 @@ export async function importSqlite(db, filename) {
       throw new Error('Expected a version 1 Dhanora SQLite database.')
     }
     return await db.transaction('import', async tx => {
-      await tx.run('LOCK TABLE dhanora.invoices, dhanora.payments, dhanora.operations IN EXCLUSIVE MODE')
+      await tx.run('LOCK TABLE dhanora.shops, dhanora.invoices, dhanora.payments, dhanora.operations IN EXCLUSIVE MODE')
       const counts = {}
       for (const [table, columns] of Object.entries(tables)) {
         if (await tx.get('SELECT 1 FROM dhanora.' + table + ' LIMIT 1')) {
           throw new Error('Destination contains ledger data. Import requires an empty database.')
         }
+        // Older SQLite ledgers predate the additive shop directory.
+        if (table === 'shops' && !source.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='shops'").get()) continue
         const names = columns.split(', ')
         const insert = `INSERT INTO dhanora.${table} (${columns}) VALUES (${names.map(() => '?').join(', ')})`
         counts[table] = 0

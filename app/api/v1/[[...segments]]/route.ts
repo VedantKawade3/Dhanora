@@ -8,9 +8,12 @@ type Context = { params: Promise<{ segments?: string[] }> }
 
 export async function GET(request: NextRequest, context: Context) {
   try {
-    const actor = authenticate(request)
+    const actor = await authenticate(request)
     const { segments = [] } = await context.params
-    const store = await service()
+    const ledger = await service()
+    if (segments.length === 1 && segments[0] === 'admin') return json(await ledger.adminDashboard(actor))
+    if (segments.length === 1 && segments[0] === 'shops') return json(await ledger.shops(actor))
+    const store = await ledger.forShop(actor)
     const [route, id, action] = segments
     if (segments.length === 1 && route === 'budget') return json(await store.budget(actor))
     if (segments.length === 1 && route === 'suppliers') return json(await store.suppliers(actor))
@@ -41,13 +44,13 @@ export async function GET(request: NextRequest, context: Context) {
 
 export async function POST(request: NextRequest, context: Context) {
   try {
-    const actor = authenticate(request, true)
+    const actor = await authenticate(request, true)
     const { segments = [] } = await context.params
     const key = request.headers.get('idempotency-key')
-    const store = await service()
-    if (segments.length === 1 && segments[0] === 'assistant') {
+    const ledger = await service()
+    if (segments.length === 1 && ['shops', 'assistant', 'admin'].includes(segments[0])) {
       const reader = request.body?.getReader()
-      if (!reader) throw new ApiError(400,'invalid_question','Enter a question.')
+      if (!reader) throw new ApiError(400,'missing_input','Provide a JSON body.')
       const parts: Uint8Array[] = []
       let length = 0
       while (true) {
@@ -56,12 +59,16 @@ export async function POST(request: NextRequest, context: Context) {
         length += value.length
         if (length > 8192) {
           await reader.cancel()
-          throw new ApiError(413,'question_too_large','Shorten this question.')
+          throw new ApiError(413,'question_too_large','Shorten this request.')
         }
         parts.push(value)
       }
-      return json(await store.ask(actor,await new Response(Buffer.concat(parts)).json().catch(()=>null)))
+      const input = await new Response(Buffer.concat(parts)).json().catch(() => null)
+      if (segments[0] === 'admin') return json(await ledger.manageShop(actor, key, input))
+      if (segments[0] === 'shops') return json(await ledger.createShop(actor, key, input), 201)
+      return json(await (await ledger.forShop(actor)).ask(actor, input))
     }
+    const store = await ledger.forShop(actor)
     if (segments.length === 1 && segments[0] === 'invoices') {
       if (Number(request.headers.get('content-length') ?? 0) > maxBytes + 65536) {
         throw new ApiError(413, 'file_too_large', 'Choose a file up to 10 MiB.')

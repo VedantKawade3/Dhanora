@@ -15,6 +15,7 @@ export async function startSandbox(context) {
   const origin = 'http://127.0.0.1:' + port
   const temp = mkdtempSync(join(tmpdir(), 'dhanora-http-'))
   const token = randomBytes(24).toString('hex')
+  const adminToken = randomBytes(24).toString("hex")
   let server, exited
   context.after(async () => {
     if (server) {
@@ -25,7 +26,7 @@ export async function startSandbox(context) {
   })
   const databaseUrl = process.env.TEST_DATABASE_URL ? await temporaryPostgres(context) : ''
   server = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'start', '--hostname', '127.0.0.1', '--port', String(port)], {
-    env: { ...process.env, DATABASE_URL: databaseUrl, VERCEL: databaseUrl ? '1' : '0', DHANORA_DB: join(temp, 'db.sqlite'), DHANORA_WEB_ORIGIN: origin, DHANORA_SANDBOX_TOKEN: token, DHANORA_EXTRACTOR: 'auto', DHANORA_DEFER_PAYMENT: '0' },
+    env: { ...process.env, DATABASE_URL: databaseUrl, VERCEL: databaseUrl ? '1' : '0', DHANORA_DB: join(temp, 'db.sqlite'), DHANORA_WEB_ORIGIN: origin, DHANORA_SANDBOX_TOKEN: token, DHANORA_ADMIN_TOKEN: adminToken, DHANORA_EXTRACTOR: 'auto', DHANORA_DEFER_PAYMENT: '0' },
     stdio: 'ignore'
   })
   exited = new Promise(resolve => server.once('exit', resolve))
@@ -39,5 +40,5 @@ export async function startSandbox(context) {
       await setTimeout(100)
     }
   }
-  return { origin, token, send }
+  return { origin, token, adminToken, send }
 }

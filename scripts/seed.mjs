@@ -11,9 +11,10 @@ if (process.env.DATABASE_URL) {
 }
 const store = sandbox(undefined, { extractor: 'fixture', deferPayment: false })
 try {
+  const demo = await store.forShop(demoActor)
   await store.seedHistory(true)
-  if (mode === 'completed') await replay(store)
-  console.log(JSON.stringify(await store.budget(demoActor), null, 2))
+  if (mode === 'completed') await replay(demo)
+  console.log(JSON.stringify(await demo.budget(demoActor), null, 2))
 } finally {
   store.close()
 }
