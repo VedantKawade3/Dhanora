@@ -259,8 +259,12 @@ test('owner switches shops and administrator manages a shop on desktop and phone
     await active('Patil Kirana')
     await page.goto(origin + '/admin')
     await page.getByLabel('Administrator token').fill(token)
-    await click('Open admin panel')
-    await page.getByRole('alert').waitFor()
+    const [denied] = await Promise.all([
+      page.waitForResponse(res => res.url() === origin + '/api/session' && res.request().method() === 'POST'),
+      click('Open admin panel')
+    ])
+    assert.equal(denied.status(), 403)
+    await page.locator('form').getByRole('alert').filter({ hasText: 'Permission denied for this role.' }).waitFor()
     await page.getByLabel('Administrator token').fill(adminToken)
     await click('Open admin panel')
     await page.getByRole('button', { name: /Sagar Stores.*left/ }).click()
