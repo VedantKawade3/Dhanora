@@ -44,11 +44,15 @@ test('SQLite import preserves audit, documents, claims and retry results and ref
   try {
     await source.seedHistory()
     await replay(source)
-    assert.deepEqual(await importSqlite(db, file), { invoices: 7, payments: 3, operations: 6 })
+    const second = await source.createShop(actor, 'import-shop', { name: 'Second shop', weeklyLimitPaise: 10_000 })
+    assert.deepEqual(await importSqlite(db, file), { shops: 1, invoices: 7, payments: 3, operations: 7 })
     await assert.rejects(importSqlite(db, file), /Destination contains ledger data/)
     const store = await postgresSandbox(url)
     try {
       await store.seedHistory()
+      assert.deepEqual(await store.shops(actor), await source.shops(actor))
+      const other = { ...actor, merchant: second.id }
+      assert.equal((await (await store.forShop(other)).budget(other)).remainingPaise, 10_000)
       assert.deepEqual(await store.budget(actor), await source.budget(actor))
       assert.deepEqual(await store.list(actor), await source.list(actor))
       for (const [i, item] of fixture.replayCases.entries()) {

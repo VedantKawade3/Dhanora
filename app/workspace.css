@@ -1886,3 +1886,37 @@ html {
 .ask-dialog form button { padding:10px; background:#ffc52b; border-radius:12px; display:flex }
 body:has(.ask-dialog[open]) { overflow:hidden }
 @media(max-width:380px){ .ask-entry span { display:none } .ask-entry b { margin-right:auto } }
+
+/* The selected shop stays visible even on compact screens. */
+.shop-name, .balance-shop span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.shop-name { max-width:145px }
+.balance-shop { display:flex; align-items:baseline; gap:8px; white-space:nowrap }
+.balance-shop span { padding-right:9px; border-right:1px solid #211e1855 }
+.shop-choice span { flex:none }
+@media(max-width:1000px) {
+  .balance-shop { display:block; font-size:13px }
+  .balance-shop span { display:block; font-weight:700; padding:0; border:0; font-size:14px }
+}
+.account > b, .shop-choice strong, .shop-id { overflow-wrap:anywhere }
+.shop-picker { margin:auto; padding:24px; width:min(94vw,440px); max-height:90dvh; border:1px solid var(--line); border-radius:22px; background:var(--ivory); color:var(--ink); box-shadow:0 24px 60px #231f142b }
+.shop-picker::backdrop { background:#211e186b }
+body:has(.shop-picker[open]) { overflow:hidden }
+.shop-picker h2 { font:600 30px/1.2 Source,Noto,serif }
+.shop-picker p, .shop-picker small { display:block; font-size:14px; color:var(--muted); line-height:1.5; margin:10px 0 18px }
+.shop-picker .field-err { color:#a63020 }
+.shop-choice { display:flex; align-items:center; gap:13px; width:100%; padding:14px; border:1px solid var(--line); border-radius:14px; background:white; margin:10px 0 }
+.shop-choice:hover,.shop-choice[aria-current=true] { background:#fff4d6; border-color:#dfb34a }
+.shop-choice span { display:grid; place-items:center; background:#eeeae0; border-radius:50%; width:40px; height:40px; font-weight:650 }
+.shop-choice[aria-current=true] span { background:var(--gold) }
+.shop-choice div { flex:1; min-width:0 }
+.shop-choice small { margin:3px 0 0 }
+.shop-picker > .btn { width:100%; justify-content:center; margin:8px 0 }
+.shop-picker .shop-id { font-size:11px; margin-bottom:0 }
+.shop-picker form > label, .shop-picker legend { display:block; margin:14px 0; font-weight:590; font-size:14px }
+.shop-picker input:not([type=checkbox]) { display:block; width:100%; padding:12px; background:white; border:1px solid #d7d1c6; border-radius:11px; margin-top:6px; font-size:16px }
+.shop-picker fieldset { padding:0; border:0; margin:0 0 22px }
+.shop-picker fieldset label { display:flex; gap:10px; align-items:center; padding:6px 0 }
+.shop-picker input[type=checkbox] { width:18px; height:18px; accent-color:#795406 }
+.shop-picker form button { display:flex; align-items:center; gap:6px }
+.shop-picker :focus-visible { outline:2px solid #ad6d09; outline-offset:3px }
+.shop-notice { margin:14px auto; padding:12px 16px; border-radius:12px; border:1px solid #eac571; background:#fff4d6; font-size:14px; overflow-wrap:anywhere }
