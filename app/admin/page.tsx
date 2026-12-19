@@ -181,7 +181,7 @@ function ConsoleView({ csrf, exit }: { csrf: string; exit: () => void }) {
   return <main className="admin">
     <div className="admin-head">
       <div className="wrap">
-        <BrandLogo /><span>Administration</span>
+        <BrandLogo /><span>Administration</span><a href="/platform">Platform</a>
         <button disabled={busy} onClick={refresh}><RefreshCw />Refresh</button>
         <button disabled={busy} onClick={async () => {
           try { await api('/api/session', { method: 'DELETE' }); exit() } catch (e) { report(e) }

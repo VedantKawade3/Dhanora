@@ -26,6 +26,7 @@ import {
   X
 } from 'lucide-react'
 import { ShopPicker, type Directory, type Shop } from './ui/shops'
+import './ui/desk.css'
 import { Assistant } from './ui/assistant'
 import { BrandLogo, Storefront, SupplierIcon } from './ui/icons'
 import { BudgetMeter, MoneyAmount, SegmentedControl, StatusChip, ease } from './ui/primitives'
@@ -41,7 +42,8 @@ const pages = dock.filter((item) => item !== 'upload')
 
 export default function Workspace() {
   const [language, setLanguage] = useState<Lang>('en')
-  const [session, setSession] = useState<{ csrf: string; shop: Shop } | null>(null)
+  const [method,setMethod] = useState("Token")
+  const [session, setSession] = useState<{ csrf: string; shop: Shop; role:string } | null>(null)
   const [ready, setReady] = useState(false)
   const [error, setError] = useState('')
   const wording = copy[language]
@@ -56,7 +58,8 @@ export default function Workspace() {
     const preferred = sessionStorage.getItem('dhanora-shop')
     const shop = directory.items.find(item => item.id === preferred) ?? directory.items[0]
     sessionStorage.setItem('dhanora-shop', shop.id)
-    setSession({ csrf, shop })
+    if(directory.role==='supplier'){ location.replace('/desk');return }
+    setSession({ csrf, shop, role:directory.role })
   }, [])
 
   useEffect(() => {
@@ -78,11 +81,12 @@ export default function Workspace() {
     setError('')
     const form = new FormData(event.currentTarget)
     try {
-      const session = await api<{ csrf: string }>('/api/session', {
+      const session = await api<{ csrf: string; recovered?:boolean }>('/api/session', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token: form.get('token') })
+        body: JSON.stringify(Object.fromEntries(form))
       })
+      if(session.recovered){setMethod('Team');setError('Password reset. Sign in with your authenticator.');return}
       await enter(session)
     } catch (issue) {
       setError(issue instanceof Error ? issue.message : String(issue))
@@ -121,20 +125,27 @@ export default function Workspace() {
           <h2>{ready ? wording.signin : wording.loading}</h2>
           {ready && (
             <>
-              <p>{wording.signinHelp}</p>
-              <form onSubmit={login}>
+              <div className="signin-tabs">{['Token','Team','Recover'].map(v=><button key={v} aria-pressed={method===v} onClick={()=>{setMethod(v);setError('')}}>{v}</button>)}</div>
+              <p>{method==='Token'?wording.signinHelp:method==='Team'?'Enter your team credentials and current authenticator code.':'Use the one-time recovery code to reset your password. Keep your authenticator.'}</p>
+              <form key={method} onSubmit={login}>
+                {method==="Token"?<>
                 <label htmlFor="session-token">{wording.token}</label>
                 <div className="field">
                   <KeyRound />
                   <input id="session-token" name="token" type="password" autoComplete="off" required />
                 </div>
+                </>:<>
+                  <label>Team username<input className="field" name="login" autoComplete="username" required/></label>
+                  <label>{method==='Recover'?'New password':'Password'}<input className="field" type="password" name="password" minLength={12} required/></label>
+                  <label>{method==='Recover'?'Recovery code':'Authenticator code'}<input className="field" name={method==='Recover'?'recovery':'otp'} autoComplete="one-time-code" required/></label>
+                </>}
                 {error && (
                   <p role="alert" className="field-err">
                     {error}
                   </p>
                 )}
                 <button className="btn btn-primary">
-                  {wording.open}
+                  {method==='Recover'?'Reset password':wording.open}
                   <ArrowRight />
                 </button>
               </form>
@@ -159,8 +170,9 @@ export default function Workspace() {
     }} />
 }
 
-function ShopWorkspace({ shop, csrf, language, languagePicker, exit, selectShop }: {
+function ShopWorkspace({ shop, role, csrf, language, languagePicker, exit, selectShop }: {
   shop: Shop
+  role: string
   csrf: string
   language: Lang
   languagePicker: React.ReactNode
@@ -429,6 +441,7 @@ function ShopWorkspace({ shop, csrf, language, languagePicker, exit, selectShop 
   }
 
   const openUpload = () => {
+    if(role==='auditor'){setError('This is a read-only account.');return}
     if (activeShop.paused) {
       setError(mr ? 'नवीन पेमेंट थांबवले आहेत.' : 'New payments are paused for this shop.')
       return
@@ -622,10 +635,14 @@ function ShopWorkspace({ shop, csrf, language, languagePicker, exit, selectShop 
           </section>
         )}
         {(view === 'overview' || view === 'budget') && csrf && (
-          <Assistant mr={mr} open={openBill} ask={(message,context)=>request('/api/v1/assistant',{
+          <><div className="wrap desk-links">
+            <a href="/desk"><Store/>{mr?'व्यवस्थापन':'Operations'}</a>
+            <a href="/demo">{mr?'प्रात्यक्षिक':'Simulation'}<ChevronRight/></a>
+          </div>
+          <Assistant mr={mr} open={openBill} ask={(message,context,voice)=>request('/api/v1/assistant',{
             method:'POST', headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},
-            body:JSON.stringify({message,context,language})
-          })}/>
+            body:JSON.stringify({message,context,language:voice||language})
+          })}/></>
         )}
         <motion.div
           key={view}
@@ -807,6 +824,7 @@ function ShopWorkspace({ shop, csrf, language, languagePicker, exit, selectShop 
                 <BillDetailSheet
                   key={detail.invoice.id}
                   shopId={shop.id}
+                  canReview={['admin','owner'].includes(role)}
                   paused={activeShop.paused}
                   detail={detail}
                   suppliers={suppliers}

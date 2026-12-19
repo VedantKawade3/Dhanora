@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 
 test('seven labelled documents produce the expected amounts, order decisions and sandbox receipts', () => {
   const { cases } = JSON.parse(readFileSync('docs/dhanora/evaluation/answer-key.json', 'utf8'))
-  const run = JSON.parse(execFileSync(process.execPath, ['scripts/evaluate.mjs'], {
+  const run = JSON.parse(execFileSync(process.env.PYTHON || 'python', ['-m','backend.simulation'], {
     env: { ...process.env, DHANORA_OCR_LANG: 'eng+hin+mar' }, encoding: 'utf8'
   }))
   assert.deepEqual(run.cases.map(item => item.id), cases.map(item => item.id))
