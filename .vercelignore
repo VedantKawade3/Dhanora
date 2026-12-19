@@ -9,7 +9,6 @@
 **/*.pyc
 node_modules
 out
-reference
 scripts
 tests
 vision-*
