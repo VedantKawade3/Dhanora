@@ -83,6 +83,7 @@ function Disclosure({ open, children }: { open: boolean; children: React.ReactNo
 
 export function BillDetailSheet({
   shopId,
+  canReview,
   paused,
   detail,
   suppliers,
@@ -97,6 +98,7 @@ export function BillDetailSheet({
   onRefreshBill,
   onCopyReceipt
 }: {
+  canReview:boolean
   shopId: string
   paused: boolean
   detail: Detail
@@ -137,7 +139,8 @@ export function BillDetailSheet({
   const inv = detail.invoice
   const verifiedSupplier = suppliers.find((s) => s.id === inv.supplierId)
   const mr = lang === 'mr'
-  const isHeld = inv.status === 'held'
+  const balance = (inv.amountPaise ?? 0) - (inv.paidPaise ?? 0)
+  const isHeld = inv.status === 'held' && canReview
   const mismatch =
     inv.reasonCode === 'po_mismatch' && detail.purchaseOrder && inv.amountPaise !== null
       ? inv.amountPaise - detail.purchaseOrder.expectedPaise
@@ -277,7 +280,7 @@ export function BillDetailSheet({
                     ? (detail.investigation.questionMr ?? detail.investigation.question)
                     : detail.investigation.question}
                 </p>
-                {inv.reasonCode === 'extraction_uncertain' && detail.investigation.answerField && (
+                {canReview && inv.reasonCode === 'extraction_uncertain' && detail.investigation.answerField && (
                   <form
                     onSubmit={(e) => {
                       e.preventDefault()
@@ -387,6 +390,12 @@ export function BillDetailSheet({
         {isHeld && paused && <p className="shop-notice">
           {mr ? 'नवीन पेमेंट थांबवले आहेत.' : 'New payments are paused. You can still reject this bill.'}
         </p>}
+        {detail.hasEvidenceImage && (
+          <a className="btn btn-sm" target="_blank" rel="noopener noreferrer"
+            href={'/api/v1/invoices/' + encodeURIComponent(inv.id) + '/evidence?shop=' + encodeURIComponent(shopId)}>
+            {mr ? 'बिलावर पुरावे पहा' : 'View highlighted evidence'} <ArrowUpRight />
+          </a>
+        )}
         {!isHeld && <div className="row2">{original}</div>}
         {isHeld && (
           <div className="foot">
@@ -399,11 +408,11 @@ export function BillDetailSheet({
                 <p className="t-body" style={{ fontWeight: 580 }}>
                   {confirmAction === 'approve'
                     ? lang === 'mr'
-                      ? `${inv.supplierName ?? wording.unknown} (${inv.amountPaise !== null ? rupeesPlain(inv.amountPaise) : ''}) — देयकाची पुन्हा पडताळणी होईल.`
-                      : `Approve ${inv.supplierName ?? wording.unknown}${inv.amountPaise !== null ? ` (${rupeesPlain(inv.amountPaise)})` : ''}? Payment checks will run again.`
+                      ? `${inv.supplierName ?? wording.unknown} (${inv.amountPaise !== null ? rupeesPlain(balance) : ''}) — देयकाची पुन्हा पडताळणी होईल.`
+                      : `Approve ${inv.supplierName ?? wording.unknown}${inv.amountPaise !== null ? ` (${rupeesPlain(balance)})` : ''}? Payment checks will run again.`
                     : lang === 'mr'
-                      ? `${inv.supplierName ?? wording.unknown} (${inv.amountPaise !== null ? rupeesPlain(inv.amountPaise) : ''}) नाकारायचे? देयक दिले जाणार नाही.`
-                      : `Reject ${inv.supplierName ?? wording.unknown}${inv.amountPaise !== null ? ` (${rupeesPlain(inv.amountPaise)})` : ''}? Nothing will be paid.`}
+                      ? `${inv.supplierName ?? wording.unknown} (${inv.amountPaise !== null ? rupeesPlain(balance) : ''}) नाकारायचे? देयक दिले जाणार नाही.`
+                      : `Reject ${inv.supplierName ?? wording.unknown}${inv.amountPaise !== null ? ` (${rupeesPlain(balance)})` : ''}? Nothing will be paid.`}
                 </p>
                 <div className="row2" style={{ marginTop: 12, justifyContent: 'flex-end' }}>
                   <button
@@ -461,7 +470,7 @@ export function BillDetailSheet({
                   <button
                     type="button"
                     className="btn btn-danger"
-                    disabled={busy}
+                    disabled={busy || !!inv.paidPaise}
                     onClick={() => setConfirmAction('reject')}
                   >
                     <IconClose />
@@ -517,8 +526,8 @@ export function UploadModal({
       )
       return
     }
-    if (selected.size > 10 * 1024 * 1024) {
-      setFileError(lang === 'mr' ? 'फाइल १० MiB पेक्षा लहान असावी.' : 'File must be 10 MiB or smaller.')
+    if (selected.size > 4_000_000) {
+      setFileError(lang === 'mr' ? 'फाइल ४ MB पेक्षा लहान असावी.' : 'File must be 4 MB or smaller.')
       return
     }
     setFileError('')

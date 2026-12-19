@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { startSandbox } from './test-server.mjs'
-import { fixture } from '../lib/sandbox.mjs'
+const fixture = JSON.parse(readFileSync('docs/dhanora/shared/demo.json'))
 
 test('web session and Android bearer observe and review the same six uploads', { timeout: 20_000 }, async context => {
   const { origin, token, send } = await startSandbox(context)
