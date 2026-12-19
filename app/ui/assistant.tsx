@@ -1,5 +1,6 @@
 'use client'
 
+import Voice from './voice'
 import { useEffect, useRef, useState } from 'react'
 import { ArrowRight, ChevronRight, MessagesSquare, X } from 'lucide-react'
 
@@ -12,9 +13,10 @@ export function Assistant({
   open
 }: {
   mr: boolean
-  ask: (message: string, context: string[]) => Promise<Reply>
+  ask: (message: string, context: string[], voice: string) => Promise<Reply>
   open: (id: string) => void
 }) {
+  const [voice, language] = useState(mr ? 'mr' : 'en')
   const title = mr ? 'धनोराला विचारा' : 'Ask Dhanora'
   const prompts = mr
     ? ['किती शिल्लक आहे?', 'तपासणीची बिले', '₹5,000 खर्च करू शकतो का?']
@@ -34,7 +36,7 @@ export function Assistant({
     setError(false)
     setDraft('')
     try {
-      const reply = await ask(question, turns.at(-1)?.reply.context ?? [])
+      const reply = await ask(question, turns.at(-1)?.reply.context ?? [], voice)
       setTurns((prev) => [...prev.slice(-11), { question, reply }])
     } catch {
       setError(true)
@@ -53,7 +55,12 @@ export function Assistant({
           <ChevronRight size={17} />
         </button>
       </div>
-      <dialog className="ask-dialog" ref={dialog} aria-label={title}>
+      <dialog
+        onClose={() => window.speechSynthesis?.cancel()}
+        className="ask-dialog"
+        ref={dialog}
+        aria-label={title}
+      >
         <div className="ask-title">
           <MessagesSquare />
           <b>{title}</b>
@@ -75,7 +82,7 @@ export function Assistant({
                     open(bill.id)
                   }}
                 >
-                  {bill.label} <ChevronRight size={14} style={{verticalAlign:"middle"}} aria-hidden="true" />
+                  {bill.label} <ChevronRight size={14} style={{ verticalAlign: 'middle' }} aria-hidden="true" />
                 </button>
               ))}
             </div>
@@ -86,19 +93,16 @@ export function Assistant({
               <p>…</p>
             </>
           )}
-          {error && (
-            <p role="alert">{mr ? 'पुन्हा प्रयत्न करा.' : 'Could not read your ledger. Please retry.'}</p>
-          )}
+          {error && <p role="alert">{mr ? 'पुन्हा प्रयत्न करा.' : 'Could not read your ledger. Please retry.'}</p>}
         </div>
         <div className="ask-prompts">
-          {(turns.at(-1)?.reply.context.length ? [mr ? 'कारण काय?' : 'Why?', ...prompts] : prompts).map(
-            (text) => (
-              <button disabled={!!pending} key={text} onClick={() => send(text)}>
-                {text}
-              </button>
-            )
-          )}
+          {(turns.at(-1)?.reply.context.length ? [mr ? 'कारण काय?' : 'Why?', ...prompts] : prompts).map((text) => (
+            <button disabled={!!pending} key={text} onClick={() => send(text)}>
+              {text}
+            </button>
+          ))}
         </div>
+        <Voice language={voice} change={language} fill={setDraft} last={turns.at(-1)?.reply.answer} />
         <form
           onSubmit={(event) => {
             event.preventDefault()

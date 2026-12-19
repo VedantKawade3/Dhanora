@@ -1,4 +1,4 @@
-import { listen, model } from './smolvlm-adapter.mjs'
+const model = 'SmolVLM2-2.2B-Instruct'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -6,12 +6,11 @@ import { writeFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 const { startSandbox } = await import(pathToFileURL(resolve('scripts/test-server.mjs')))
 const { chromium } = createRequire(resolve('package.json'))('playwright-core')
-const calls = []
-const srv = await listen(0, (r) => calls.push(r))
+
 const callbacks = []
 try {
   process.env.DHANORA_VISION_MODEL = model
-  process.env.DHANORA_VISION_BASE_URL = 'http://127.0.0.1:' + srv.address().port + '/v1'
+  process.env.DHANORA_VISION_BASE_URL = 'http://127.0.0.1:11434/v1'
   const { origin, token } = await startSandbox({ after: (f) => callbacks.push(f) })
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium' })
   callbacks.push(() => browser.close())
@@ -29,7 +28,7 @@ try {
   const detail = await (await result).json()
   const { invoice, investigation } = detail
   console.log(invoice.reasonCode, investigation?.visionConsulted, investigation?.evidence)
-  assert.equal(calls.length, 1)
+  assert.equal(investigation.model, model)
   assert.equal(investigation.visionConsulted, true)
   assert.equal(invoice.reasonCode, 'owner_approval_required')
   assert.equal(detail.sandboxPaymentId, null)
@@ -40,9 +39,8 @@ try {
   const budget = await (await page.request.get(origin + '/api/v1/budget')).json()
   assert.equal(budget.spentPaise, 0)
   assert.equal(budget.reservedPaise, 0)
-  writeFileSync('vision-web.json', JSON.stringify({ calls, invoice, investigation, budget }, null, 2))
+  writeFileSync('vision-web.json', JSON.stringify({ invoice, investigation, budget }, null, 2))
   console.log('Browser upload passed')
 } finally {
   for (const cleanup of callbacks.reverse()) await cleanup()
-  srv.close()
 }

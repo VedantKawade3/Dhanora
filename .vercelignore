@@ -1,0 +1,15 @@
+.data
+.venv
+.env*
+.git
+.next
+.pytest_cache
+.ruff_cache
+**/__pycache__
+**/*.pyc
+node_modules
+out
+reference
+scripts
+tests
+vision-*
