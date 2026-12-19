@@ -20,33 +20,19 @@ import {
   RefreshCw,
   Search,
   ShieldCheck,
+  Store,
   Users,
   Wallet,
   X
 } from 'lucide-react'
+import { ShopPicker, type Directory, type Shop } from './ui/shops'
 import { Assistant } from './ui/assistant'
 import { BrandLogo, Storefront, SupplierIcon } from './ui/icons'
 import { BudgetMeter, MoneyAmount, SegmentedControl, StatusChip, ease } from './ui/primitives'
 import { useSwipe } from './ui/use-swipe'
 import { BillDetailSheet, UploadModal } from './ui/sheets'
 
-class RequestError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-    readonly code: string
-  ) {
-    super(message)
-  }
-}
-
-async function request<T>(url: string, settings?: RequestInit): Promise<T> {
-  const response = await fetch(url, { cache: 'no-store', ...settings })
-  const result = await response.json()
-  if (!response.ok)
-    throw new RequestError(result.message ?? response.statusText, response.status, result.code)
-  return result as T
-}
+import { api, RequestError } from './ui/request'
 
 const navigation: View[] = ['overview', 'bills', 'review', 'suppliers', 'budget']
 
@@ -55,8 +41,140 @@ const pages = dock.filter((item) => item !== 'upload')
 
 export default function Workspace() {
   const [language, setLanguage] = useState<Lang>('en')
-  const [csrf, setCsrf] = useState<string | null>(null)
+  const [session, setSession] = useState<{ csrf: string; shop: Shop } | null>(null)
   const [ready, setReady] = useState(false)
+  const [error, setError] = useState('')
+  const wording = copy[language]
+  const exit = useCallback(() => {
+    sessionStorage.removeItem('dhanora-shop')
+    sessionStorage.removeItem('dhanora-open-bill')
+    setSession(null)
+  }, [])
+
+  const enter = useCallback(async ({ csrf }: { csrf: string }) => {
+    const directory = await api<Directory>('/api/v1/shops')
+    const preferred = sessionStorage.getItem('dhanora-shop')
+    const shop = directory.items.find(item => item.id === preferred) ?? directory.items[0]
+    sessionStorage.setItem('dhanora-shop', shop.id)
+    setSession({ csrf, shop })
+  }, [])
+
+  useEffect(() => {
+    if (localStorage.getItem('dhanora-language') === 'mr') setLanguage('mr')
+    api<{ csrf: string }>('/api/session').then(enter)
+      .catch(issue => {
+        if (!(issue instanceof RequestError && issue.status === 401)) setError(issue.message)
+      })
+      .finally(() => setReady(true))
+  }, [enter])
+
+  useEffect(() => {
+    document.documentElement.lang = language
+    localStorage.setItem('dhanora-language', language)
+  }, [language])
+
+  async function login(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setError('')
+    const form = new FormData(event.currentTarget)
+    try {
+      const session = await api<{ csrf: string }>('/api/session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: form.get('token') })
+      })
+      await enter(session)
+    } catch (issue) {
+      setError(issue instanceof Error ? issue.message : String(issue))
+    }
+  }
+
+  const mr = language === 'mr'
+  const languagePicker = (
+    <label className="language">
+      <Globe />
+      {mr ? 'मराठी' : 'English'}
+      <ChevronDown />
+      <select aria-label="Language" value={language} onChange={(e) => setLanguage(e.target.value as Lang)}>
+        <option value="en">English</option>
+        <option value="mr">मराठी</option>
+      </select>
+    </label>
+  )
+
+  if (!ready || !session) {
+    return (
+      <main className="login">
+        <section className="pitch">
+          <BrandLogo />
+          <div>
+            <h1>{wording.signinPitchTitle}</h1>
+            <p>{wording.signinPitchBody}</p>
+          </div>
+          <Storefront />
+        </section>
+        <section className="login-card">
+          <div className="between">
+            <b>{wording.sandbox}</b>
+            {languagePicker}
+          </div>
+          <h2>{ready ? wording.signin : wording.loading}</h2>
+          {ready && (
+            <>
+              <p>{wording.signinHelp}</p>
+              <form onSubmit={login}>
+                <label htmlFor="session-token">{wording.token}</label>
+                <div className="field">
+                  <KeyRound />
+                  <input id="session-token" name="token" type="password" autoComplete="off" required />
+                </div>
+                {error && (
+                  <p role="alert" className="field-err">
+                    {error}
+                  </p>
+                )}
+                <button className="btn btn-primary">
+                  {wording.open}
+                  <ArrowRight />
+                </button>
+              </form>
+              <footer>
+                <ShieldCheck />
+                {wording.signinDemoNote}
+              </footer>
+            </>
+          )}
+        </section>
+      </main>
+    )
+  }
+
+  // Remount the entire workspace so pending reads, previews and conversations
+  // from one shop cannot update the next shop's screen.
+  return <ShopWorkspace key={session.shop.id} {...session} language={language} languagePicker={languagePicker}
+    exit={exit} selectShop={shop => {
+      sessionStorage.setItem('dhanora-shop', shop.id)
+      setSession({ ...session, shop })
+      window.scrollTo(0, 0)
+    }} />
+}
+
+function ShopWorkspace({ shop, csrf, language, languagePicker, exit, selectShop }: {
+  shop: Shop
+  csrf: string
+  language: Lang
+  languagePicker: React.ReactNode
+  exit: () => void
+  selectShop: (shop: Shop) => void
+}) {
+  const mr = language === 'mr'
+  const [activeShop, setActiveShop] = useState(shop)
+  const [picking, setPicking] = useState(false)
+  const request = useCallback(<T,>(url: string, options?: RequestInit) => {
+    const headers = new Headers(options?.headers)
+    headers.set('X-Dhanora-Shop', shop.id)
+    return api<T>(url, { ...options, headers })
+  }, [shop.id])
   const [settings, setSettings] = useState(false)
   const [view, setView] = useState<View>('overview')
   const [budget, setBudget] = useState<Budget | null>(null)
@@ -112,18 +230,25 @@ export default function Workspace() {
   const wording = copy[language]
 
   const message = useCallback((issue: unknown) => {
-    if (issue instanceof RequestError && issue.status === 401) setCsrf(null)
+    if (issue instanceof RequestError && issue.status === 401) exit()
+    if (issue instanceof RequestError && issue.code === 'shop_paused') {
+      setActiveShop(current => ({ ...current, paused: true }))
+    }
     setError(issue instanceof Error ? issue.message : String(issue))
-  }, [])
+  }, [exit])
 
   const refresh = useCallback(async () => {
     setRefreshing(true)
     try {
-      const [balance, list, directory] = await Promise.all([
+      const [balance, list, directory, shops] = await Promise.all([
         request<Budget>('/api/v1/budget'),
         request<{ items: Invoice[]; nextCursor: string | null }>('/api/v1/invoices'),
-        request<{ items: Supplier[] }>('/api/v1/suppliers')
+        request<{ items: Supplier[] }>('/api/v1/suppliers'),
+        request<Directory>('/api/v1/shops')
       ])
+      const active = shops.items.find(item => item.id === shop.id)
+      if (!active) throw new Error('Refresh your shop session.')
+      setActiveShop(active)
       setBudget(balance)
       setInvoices(list.items)
       setCursor(list.nextCursor)
@@ -131,26 +256,10 @@ export default function Workspace() {
     } finally {
       setRefreshing(false)
     }
-  }, [])
+  }, [request, shop.id])
 
   useEffect(() => {
-    const stored = localStorage.getItem('dhanora-language')
-    if (stored === 'mr') setLanguage('mr')
-    request<{ csrf: string }>('/api/session')
-      .then((session) => setCsrf(session.csrf))
-      .catch((issue) => {
-        if (!(issue instanceof RequestError && issue.status === 401)) message(issue)
-      })
-      .finally(() => setReady(true))
-  }, [message])
-
-  useEffect(() => {
-    document.documentElement.lang = language
-    localStorage.setItem('dhanora-language', language)
-  }, [language])
-
-  useEffect(() => {
-    if (csrf) refresh().catch(message)
+    refresh().catch(message)
   }, [csrf, refresh, message])
 
   const sortedSuppliers = useMemo(
@@ -186,22 +295,6 @@ export default function Workspace() {
       controller.abort()
     }
   }, [activeId, activeStatus, csrf, refresh, message])
-
-  async function login(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setError('')
-    const form = new FormData(event.currentTarget)
-    try {
-      const session = await request<{ csrf: string }>('/api/session', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token: form.get('token') })
-      })
-      setCsrf(session.csrf)
-    } catch (issue) {
-      message(issue)
-    }
-  }
 
   async function openBill(id: string) {
     const requestId = ++opening.current
@@ -255,7 +348,7 @@ export default function Workspace() {
   }
 
   async function review(action: 'approve' | 'reject' | 'clarify', answer?: string) {
-    if (!detail || !csrf || busy) return
+    if (!detail || !csrf || busy || (activeShop.paused && action !== 'reject')) return
     const bill = detail.invoice
     const body = JSON.stringify({ action, expectedVersion: bill.version, note: answer ?? note })
     const signature = bill.id + body
@@ -319,7 +412,7 @@ export default function Workspace() {
 
   const activePage = view === 'review' ? 'bills' : view
   const swipe = useSwipe({
-    enabled: ready && !!csrf && !detail && !showUpload && !settings && !busy,
+    enabled: !picking && !detail && !showUpload && !settings && !busy,
     reduced: !!reduced,
     index: pages.indexOf(activePage),
     count: pages.length,
@@ -328,23 +421,18 @@ export default function Workspace() {
 
   const signOut = async () => {
     try {
-      await request('/api/session', { method: 'DELETE' })
-      selectTab('overview')
-      setFile(null)
-      uploadKey.current = ''
-      setCsrf(null)
-      initialSelection.current = true
-      setInvoices([])
-      setDetail(null)
-      setBudget(null)
-      setSuppliers([])
-      setError('')
+      await api('/api/session', { method: 'DELETE' })
+      exit()
     } catch (issue) {
       message(issue)
     }
   }
 
   const openUpload = () => {
+    if (activeShop.paused) {
+      setError(mr ? 'नवीन पेमेंट थांबवले आहेत.' : 'New payments are paused for this shop.')
+      return
+    }
     setSettings(false)
     initialSelection.current = false
     closeBill()
@@ -356,69 +444,16 @@ export default function Workspace() {
   useEffect(() => {
     if (!budget || !csrf || !initialSelection.current) return
     initialSelection.current = false
+    const target = sessionStorage.getItem('dhanora-open-bill')
+    if (target) {
+      sessionStorage.removeItem('dhanora-open-bill')
+      setView('bills')
+      void openBill(target)
+      return
+    }
     const held = invoices.find((item) => item.status === 'held')
     if (held && window.matchMedia('(min-width: 1000px)').matches) void openBill(held.id)
   }, [budget, invoices, csrf])
-
-  const mr = language === 'mr'
-  const languagePicker = (
-    <label className="language">
-      <Globe />
-      {mr ? 'मराठी' : 'English'}
-      <ChevronDown />
-      <select aria-label="Language" value={language} onChange={(e) => setLanguage(e.target.value as Lang)}>
-        <option value="en">English</option>
-        <option value="mr">मराठी</option>
-      </select>
-    </label>
-  )
-
-  if (!ready || !csrf) {
-    return (
-      <main className="login">
-        <section className="pitch">
-          <BrandLogo />
-          <div>
-            <h1>{wording.signinPitchTitle}</h1>
-            <p>{wording.signinPitchBody}</p>
-          </div>
-          <Storefront />
-        </section>
-        <section className="login-card">
-          <div className="between">
-            <b>{wording.sandbox}</b>
-            {languagePicker}
-          </div>
-          <h2>{ready ? wording.signin : wording.loading}</h2>
-          {ready && (
-            <>
-              <p>{wording.signinHelp}</p>
-              <form onSubmit={login}>
-                <label htmlFor="session-token">{wording.token}</label>
-                <div className="field">
-                  <KeyRound />
-                  <input id="session-token" name="token" type="password" autoComplete="off" required />
-                </div>
-                {error && (
-                  <p role="alert" className="field-err">
-                    {error}
-                  </p>
-                )}
-                <button className="btn btn-primary">
-                  {wording.open}
-                  <ArrowRight />
-                </button>
-              </form>
-              <footer>
-                <ShieldCheck />
-                {wording.signinDemoNote}
-              </footer>
-            </>
-          )}
-        </section>
-      </main>
-    )
-  }
 
   const heldInvoices = invoices.filter((i) => i.status === 'held')
   const heldCount = heldInvoices.length
@@ -501,9 +536,9 @@ export default function Workspace() {
           </nav>
           {languagePicker}
           <div className="profile">
-            <button aria-expanded={settings} onClick={() => setSettings(!settings)}>
-              <b>{initials(wording.shop)}</b>
-              <span className="shop-name">{wording.shop}</span>
+            <button title={activeShop.name} aria-expanded={settings} onClick={() => setSettings(!settings)}>
+              <b>{initials(activeShop.name)}</b>
+              <span className="shop-name">{activeShop.name}</span>
               <ChevronDown />
             </button>
             {settings && (
@@ -515,11 +550,19 @@ export default function Workspace() {
                     if (e.key === 'Escape') setSettings(false)
                   }}
                 >
-                  <b>{wording.shop}</b>
+                  <b>{activeShop.name}</b>
                   <small>{wording.sandboxShop}</small>
-                  <button autoFocus onClick={() => selectTab('review')}>
+                  <button autoFocus disabled={busy} onClick={() => { setSettings(false); setPicking(true) }}>
+                    <Store />
+                    {mr ? 'दुकान बदला' : 'Switch shop'}
+                  </button>
+                  <button onClick={() => selectTab('review')}>
                     <ReceiptText />
                     {wording.review} ({heldCount})
+                  </button>
+                  <button disabled={busy} onClick={() => window.location.assign('/admin')}>
+                    <ShieldCheck />
+                    {mr ? 'प्रशासन' : 'Administration'}
                   </button>
                   <button onClick={signOut} disabled={busy}>
                     <LogOut />
@@ -529,12 +572,18 @@ export default function Workspace() {
               </>
             )}
           </div>
-          <button className="btn btn-primary upload" onClick={openUpload} disabled={busy}>
+          <button className="btn btn-primary upload" onClick={openUpload} disabled={busy || activeShop.paused}>
             <Plus />
             {wording.add}
           </button>
         </div>
       </header>
+      {(activeShop.notice || activeShop.paused) && <div className="wrap shop-notice" role="status">
+        {activeShop.paused && <strong>{mr ? 'नवीन पेमेंट थांबवले आहेत. ' : 'New payments are paused. '}</strong>}
+        {activeShop.notice}
+      </div>}
+      {picking && <ShopPicker active={activeShop} mr={mr} csrf={csrf} request={request}
+        select={item => { setPicking(false); selectShop(item) }} close={() => setPicking(false)} />}
       {error && (
         <div role="alert" className="notice">
           {error}
@@ -548,7 +597,7 @@ export default function Workspace() {
           <section className="gold">
             <div className="wrap banner">
               <div className="balance">
-                <div>{wording.available}</div>
+                <div className="balance-shop"><span title={activeShop.name}>{activeShop.name}</span>{wording.available}</div>
                 <motion.div
                   key={budget.remainingPaise}
                   className="balance-amount"
@@ -757,6 +806,8 @@ export default function Workspace() {
               {detail && (
                 <BillDetailSheet
                   key={detail.invoice.id}
+                  shopId={shop.id}
+                  paused={activeShop.paused}
                   detail={detail}
                   suppliers={suppliers}
                   budget={budget}

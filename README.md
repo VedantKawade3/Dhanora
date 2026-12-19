@@ -20,7 +20,26 @@ npm run dev
 
 Open http://localhost:3000 and enter the sandbox token. The completed seed includes all six demo bills. For an empty week, run `npm run seed -- before` and upload the PDFs in the order in [the fixture](fixtures/dhanora/shared/demo.json). The grocery JPEG can substitute for the first PDF. Each seed command resets the synthetic shop in the selected SQLite database, so run it with a dedicated local database.
 
-Without `DATABASE_URL`, local development uses `.data/sandbox.sqlite` or the file named by `DHANORA_DB`. The reset commands above are SQLite-only. Each deployment represents one synthetic merchant with one owner.
+Without `DATABASE_URL`, local development uses `.data/sandbox.sqlite` or the file named by `DHANORA_DB`. The reset commands above are SQLite-only. A deployment hosts one business with multiple synthetic shops.
+
+## Run multiple shops from one web admin panel
+
+Keep the portfolio and admin credentials private. Use two different random values generated with separate runs of `openssl rand -hex 32`. Rotate any previously shared demo credentials before adding shops. Use only synthetic data.
+
+| Credential | Access |
+| --- | --- |
+| `DHANORA_SANDBOX_TOKEN` | Portfolio owner. Can create and switch shops, read all bills and review payments. |
+| `DHANORA_ADMIN_TOKEN` | Administrator. Includes portfolio access and control of limits, mandates, notices, pauses and shop tokens. Requires a distinct secret of 24+ characters outside the reserved `shop_` prefix. Leave unset to disable the panel. |
+| Generated shop token | One shop only, including bill submission, owner review and the assistant. Cannot create shops or administer the business. |
+
+1. Configure the two server secrets in `.env.local` or the hosting environment. Restart locally or redeploy. On an existing PostgreSQL deployment, run `npm run db:migrate` with a schema owner before switching traffic if the runtime role cannot create tables. Grant the runtime role SELECT, INSERT and UPDATE on `dhanora.shops`. The additive migration preserves existing Patil Kirana bills and access.
+2. Open **/admin** or choose **Administration** from the shop menu. Sign in with the administrator token. Use **Add shop** for a fresh ledger and choose a weekly limit and trusted mock suppliers. Each selected supplier brings its synthetic purchase orders. New shops start without the Patil demo's earlier duplicate claim. The sandbox uses the same fixed demo week in every shop.
+3. Under **Shops**, select a shop. Set **Approval above** to 0 to require owner review for all eligible bills or leave it empty for the standard rules. The server checks the new limit against money already paid and reserved. **Pause** blocks new submissions, clarifications and approvals. Existing reservations can settle, and held bills can be rejected. Use **Save changes**. Messages and status appear on the next client refresh. In-flight payment decisions recheck the active policy under a shop lock.
+4. **Issue shop token** shows a new secret once. Share it privately with the authorized shop owner for web or connected Android. The directory stores its SHA-256 digest. Replacing or revoking the token invalidates all sessions using that shop token on their next request. This is a shared credential for one shop, with no per-employee or per-device identities. Sign out on shared computers.
+5. Select **Needs review** or **Bills** to filter by shop, status or bill number, download the current filtered CSV or open a bill in its shop. Review still runs the same payee, duplicate and budget checks. **Activity** displays the last 100 shop setup and access events.
+6. In the web workspace or connected Android, tap the shop menu → **Switch shop**. Portfolio owners can add shops here too. Refresh to see updated limits and messages. The Android offline demo is independent of administration.
+
+The API uses `GET /api/v1/shops` for the authorized directory and `POST /api/v1/shops` for creation. Pass the chosen ID in `X-Dhanora-Shop` on ledger requests. A scoped token defaults to its own shop and the portfolio defaults to Patil Kirana for older clients. Original document links can use `?shop=<id>`. All writes require the usual bearer credential or same-origin cookie with CSRF protection. Creation, administration, uploads and reviews also require `Idempotency-Key`. Admin-only `GET /api/v1/admin` returns the current week across shops. For `POST /api/v1/admin` include the shop header, matching body `id`, current `revision` and `action` of `save`, `rotate` or `revoke`. Supply the complete policy for a save. Money fields are integer paise. A stale revision returns 409. Refresh before editing again.
 
 ## Deploy the shared API on Vercel with PostgreSQL
 
@@ -31,7 +50,8 @@ Without `DATABASE_URL`, local development uses `.data/sandbox.sqlite` or the fil
    | Variable | Value |
    | --- | --- |
    | `DATABASE_URL` | Pooled PostgreSQL connection string. Remote connections verify TLS certificates and hostnames. |
-   | `DHANORA_SANDBOX_TOKEN` | Private random owner token of at least 24 characters. Keep the existing token to preserve client access. |
+   | `DHANORA_SANDBOX_TOKEN` | Private portfolio owner token of at least 24 characters. |
+   | `DHANORA_ADMIN_TOKEN` | Optional separate random administrator token for /admin. |
    | `DHANORA_WEB_ORIGIN` | Exact public HTTPS origin without a trailing slash. |
 
 4. Deploy this revision using Node.js 24. Vercel requires `DATABASE_URL`. With the variable missing, ledger requests return 503. A failed PostgreSQL connection never switches to SQLite. Neither the browser nor Android needs database credentials. Never prefix these variables with `NEXT_PUBLIC_`.
@@ -53,7 +73,7 @@ npm run db:migrate -- --from-sqlite /absolute/path/to/sandbox.sqlite
 npm run db:migrate
 ```
 
-The importer reads one SQLite snapshot, checks row counts and commits all three tables together. It refuses to merge into any populated Dhanora ledger, including one already seeded by the API. If that happens, use a fresh database or branch. Keep the old file until the hosted data is verified. Once new writes begin on PostgreSQL, the original SQLite copy will be stale.
+The importer reads one SQLite snapshot, checks row counts and commits the shop directory and all three ledger tables together. It refuses to merge into any populated Dhanora ledger, including one already seeded by the API. If that happens, use a fresh database or branch. Keep the old file until the hosted data is verified. Once new writes begin on PostgreSQL, the original SQLite copy will be stale.
 
 ## Checks
 
@@ -75,7 +95,7 @@ The default extractor reads supplied samples and unfamiliar uploads from the doc
 
 ## Android connection
 
-Host this server on a reachable HTTPS origin and use the `/api/v1` base path with the v1 OpenAPI contract. The Android app accepts the HTTPS origin or full API base path and a private runtime bearer token. Use the demo merchant ID `merchant-patil-kirana`. Check matching invoice IDs, a shared balance and review propagation.
+Host this server on a reachable HTTPS origin and use the `/api/v1` base path with the shop selection rules above. The Android app accepts the HTTPS origin or full API base path and a private runtime bearer token. Choose the same shop in both clients. The default demo ID is `merchant-patil-kirana`. Check matching invoice IDs, a shared balance and review propagation.
 
 The six-bill acceptance baseline is two paid, two held, two blocked, ₹32,500 paid and ₹17,500 available.
 
