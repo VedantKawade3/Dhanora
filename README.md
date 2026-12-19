@@ -16,7 +16,6 @@ The web UI is a static Next.js export. Both the browser and the native Android a
 | `backend/planning.py` | Read-only assistant, cash forecast, monthly and branch comparisons |
 | `backend/tools.py` | Forms and permission checks shared by the browser and native Operations screens |
 | `backend/simulation.py` | Isolated evaluation through the actual reader, policy and sandbox settlement |
-| `reference/node` | Historical implementation kept for migration comparison, excluded from deployment |
 
 ## Deploy to Vercel Hobby
 
