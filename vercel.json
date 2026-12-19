@@ -8,7 +8,7 @@
     "api/index.py": {
       "maxDuration": 60,
       "includeFiles": "{backend/**,docs/dhanora/shared/demo.json,docs/dhanora/evaluation/**}",
-      "excludeFiles": "{node_modules/**,.next/**,out/**,tests/**,.venv/**,scripts/**,reference/**,public/**}"
+      "excludeFiles": "{node_modules/**,.next/**,out/**,tests/**,.venv/**,scripts/**,public/**}"
     }
   },
   "rewrites": [{"source": "/api/(.*)", "destination": "/api/index"}],
