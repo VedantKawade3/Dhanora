@@ -53,7 +53,6 @@ export type Supplier = {
 
 export const copy = {
   en: {
-    shop: 'Patil Kirana',
     sandboxShop: 'Sandbox shop',
     sandbox: 'Sandbox',
     sandboxPill: 'Sandbox mode · Payments are simulated',
@@ -133,7 +132,6 @@ export const copy = {
     toastCopied: 'Receipt ID copied'
   },
   mr: {
-    shop: 'Patil Kirana',
     sandboxShop: 'चाचणी दुकान', // TODO: review Marathi
     sandbox: 'चाचणी',
     sandboxPill: 'चाचणी: खरे पैसे जात नाहीत', // TODO: review Marathi

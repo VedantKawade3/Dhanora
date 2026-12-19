@@ -330,3 +330,25 @@ test('cash agent warns about competing approvals without reserving held amounts'
   assert.match(other.agents[1].message,/exceed that by ₹2,500/)
   assert.equal((await store.budget(actor)).remainingPaise,3000000)
 })
+
+test('a cached shop cannot write after mandate or pause changes, including across restarts', async context => {
+  const { store, open } = await database(context, { deferPayment: true })
+  const admin = { ...actor, admin: true, id: 'administrator' }
+  const old = await store.forShop(actor)
+  const settings = (await store.adminDashboard(admin)).shops[0]
+  await store.manageShop(admin, 'pause-shop', { ...settings, action: 'save', paused: true })
+  await assert.rejects(upload(old, 0), { code: 'shop_changed' })
+  const fresh = await open()
+  const paused = await fresh.forShop(actor)
+  await assert.rejects(upload(paused, 0), { code: 'shop_paused' })
+  await fresh.manageShop(admin, 'resume-shop', { ...settings, revision: 1, action: 'save' })
+  const active = await store.forShop(actor)
+  const pending = await upload(active, 0)
+  assert.equal(pending.invoice.status, 'processing')
+  const lower = { ...settings, revision: 2, action: 'save', weeklyLimitPaise: 100 }
+  await assert.rejects(fresh.manageShop(admin, 'below-limit', lower), { code: 'below_committed' })
+  await fresh.manageShop(admin, 'pause-again', { ...settings, revision: 2, action: 'save', paused: true })
+  const updated = await fresh.forShop(actor)
+  assert.equal((await updated.detail(actor, pending.invoice.id)).invoice.status, 'paid')
+  assert.equal((await fresh.adminDashboard(admin)).shops[0].paid, 1_850_000)
+})

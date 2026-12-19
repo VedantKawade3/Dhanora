@@ -82,6 +82,8 @@ function Disclosure({ open, children }: { open: boolean; children: React.ReactNo
 }
 
 export function BillDetailSheet({
+  shopId,
+  paused,
   detail,
   suppliers,
   budget,
@@ -95,6 +97,8 @@ export function BillDetailSheet({
   onRefreshBill,
   onCopyReceipt
 }: {
+  shopId: string
+  paused: boolean
   detail: Detail
   suppliers: Supplier[]
   budget: Budget | null
@@ -145,7 +149,7 @@ export function BillDetailSheet({
       className="btn btn-primary"
       target="_blank"
       rel="noopener noreferrer"
-      href={'/api/v1/invoices/' + encodeURIComponent(inv.id) + '/document'}
+      href={'/api/v1/invoices/' + encodeURIComponent(inv.id) + '/document?shop=' + encodeURIComponent(shopId)}
     >
       <FileText />
       {wording.original}
@@ -288,7 +292,7 @@ export function BillDetailSheet({
                       maxLength={100}
                       required
                     />
-                    <button className="btn btn-secondary" disabled={busy || !answer.trim()}>
+                    <button className="btn btn-secondary" disabled={busy || paused || !answer.trim()}>
                       {lang === 'mr' ? 'उत्तर तपासा' : 'Check answer'}
                     </button>
                   </form>
@@ -380,6 +384,9 @@ export function BillDetailSheet({
             ))}
           </ol>
         </Disclosure>
+        {isHeld && paused && <p className="shop-notice">
+          {mr ? 'नवीन पेमेंट थांबवले आहेत.' : 'New payments are paused. You can still reject this bill.'}
+        </p>}
         {!isHeld && <div className="row2">{original}</div>}
         {isHeld && (
           <div className="foot">
@@ -413,7 +420,7 @@ export function BillDetailSheet({
                     className={
                       confirmAction === 'approve' ? 'btn btn-primary btn-sm' : 'btn btn-danger btn-sm'
                     }
-                    disabled={busy}
+                    disabled={busy || (paused && confirmAction === 'approve')}
                     onClick={() => {
                       const act = confirmAction
                       setConfirmAction(null)
@@ -444,7 +451,7 @@ export function BillDetailSheet({
                     <button
                       type="button"
                       className="btn btn-primary"
-                      disabled={busy}
+                      disabled={busy || paused}
                       onClick={() => setConfirmAction('approve')}
                     >
                       <IconCheck />
