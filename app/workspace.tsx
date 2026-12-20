@@ -386,7 +386,9 @@ function ShopWorkspace({ shop, role, csrf, language, languagePicker, exit, selec
       await refresh()
     } catch (issue) {
       if (issue instanceof RequestError && issue.code === 'stale_review') await openBill(bill.id)
-      message(issue)
+      if (mr && issue instanceof RequestError && issue.code === 'cash_reserve') {
+        setError('राखीव रक्कम अपुरी आहे. देयक पुढे ढकला किंवा पेमेंट लॉगमध्ये कमी रक्कम तपासा. ' + issue.message)
+      } else message(issue)
     } finally {
       setBusy(false)
     }
