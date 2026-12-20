@@ -30,6 +30,7 @@ import {
   Upload as IconUpload,
   X as IconClose
 } from 'lucide-react'
+import { Investigation, SafetyNotice } from './investigation'
 import { BrandLogo } from './icons'
 import { CheckStepper, CheckTrail, MoneyAmount, ease, spring } from './primitives'
 
@@ -48,7 +49,7 @@ function useIsMobile() {
 function trapTabFocus(container: HTMLElement | null, e: React.KeyboardEvent) {
   if (e.key !== 'Tab' || !container) return
   const focusable = container.querySelectorAll<HTMLElement>(
-    'button:not(:disabled), [href], input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])'
+    'summary, button:not(:disabled), [href], input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])'
   )
   if (!focusable.length) return
   const first = focusable[0]
@@ -256,53 +257,35 @@ export function BillDetailSheet({
           </div>
         )}
 
-        {detail.agents?.length ? (
-          <section className="tile">
-            <h3>{mr ? 'एजंट तपासणी' : 'Agent checks'}</h3>
-            {detail.agents.map(item=><p key={item.agent}><b>{item.agent}</b> · {item.message}</p>)}
-          </section>
-        ) : null}
-        {detail.investigation && (
-          <section className="tile">
-            <h3>{lang === 'mr' ? 'बिलाची तपासणी' : 'Invoice investigation'}</h3>
-            {detail.investigation.steps.map((step, index) => (
-              <p key={index}>{step}</p>
-            ))}
-            {detail.investigation.evidence.map((item) => (
-              <p key={item.field}>
-                {item.field} · “{item.quote}”
-              </p>
-            ))}
-            {inv.status === 'held' && detail.investigation.question && (
-              <div>
-                <p>
-                  {lang === 'mr'
-                    ? (detail.investigation.questionMr ?? detail.investigation.question)
-                    : detail.investigation.question}
-                </p>
-                {canReview && inv.reasonCode === 'extraction_uncertain' && detail.investigation.answerField && (
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault()
-                      onReview('clarify', answer.trim())
-                    }}
-                  >
-                    <input
-                      className="textarea"
-                      value={answer}
-                      onChange={(e) => setAnswer(e.target.value)}
-                      aria-label={detail.investigation.question}
-                      maxLength={100}
-                      required
-                    />
-                    <button className="btn btn-secondary" disabled={busy || paused || !answer.trim()}>
-                      {lang === 'mr' ? 'उत्तर तपासा' : 'Check answer'}
-                    </button>
-                  </form>
-                )}
-              </div>
+        <SafetyNotice detail={detail} lang={lang} />
+        {inv.status === 'held' && detail.investigation?.question && (
+          <div className="tile">
+            <p>
+              {lang === 'mr'
+                ? (detail.investigation.questionMr ?? detail.investigation.question)
+                : detail.investigation.question}
+            </p>
+            {canReview && inv.reasonCode === 'extraction_uncertain' && detail.investigation.answerField && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  onReview('clarify', answer.trim())
+                }}
+              >
+                <input
+                  className="textarea"
+                  value={answer}
+                  onChange={(e) => setAnswer(e.target.value)}
+                  aria-label={mr ? detail.investigation.questionMr ?? detail.investigation.question : detail.investigation.question}
+                  maxLength={100}
+                  required
+                />
+                <button className="btn btn-secondary" disabled={busy || paused || !answer.trim()}>
+                  {lang === 'mr' ? 'उत्तर तपासा' : 'Check answer'}
+                </button>
+              </form>
             )}
-          </section>
+          </div>
         )}
 
         {/* Account comparison for payee_changed */}
@@ -354,6 +337,7 @@ export function BillDetailSheet({
             {wording.duplicate}
           </button>
         )}
+        <Investigation detail={detail} lang={lang} />
         <button className="line" aria-expanded={showChecks} onClick={() => setShowChecks(!showChecks)}>
           <IconShield />
           {wording.verify}
@@ -372,7 +356,7 @@ export function BillDetailSheet({
             {[...detail.audit].reverse().map((ev) => (
               <li key={ev.id}>
                 <span>
-                  {lang === 'mr' ? (evidenceMr[ev.code] ?? ev.message) : ev.message} · {ev.actor}
+                  {mr && !ev.code.startsWith('owner_') ? (evidenceMr[ev.code] ?? ev.message) : ev.message} · {ev.actor}
                 </span>
                 <time dateTime={ev.at}>
                   {new Date(ev.at).toLocaleString(lang === 'mr' ? 'mr-IN' : 'en-IN', {
@@ -414,6 +398,9 @@ export function BillDetailSheet({
                       ? `${inv.supplierName ?? wording.unknown} (${inv.amountPaise !== null ? rupeesPlain(balance) : ''}) नाकारायचे? देयक दिले जाणार नाही.`
                       : `Reject ${inv.supplierName ?? wording.unknown}${inv.amountPaise !== null ? ` (${rupeesPlain(balance)})` : ''}? Nothing will be paid.`}
                 </p>
+                {confirmAction === 'approve' && (detail.cashProjection?.shortfallPaise ?? 0) > 0 &&
+                  <p>{mr ? 'मागील तपासणीत राखीव रकमेत तूट दिसली. आधी सध्याचा रोकड अंदाज तपासा.'
+                    : 'The last forecast showed a shortfall. Check your current cash plan first.'}</p>}
                 <div className="row2" style={{ marginTop: 12, justifyContent: 'flex-end' }}>
                   <button
                     type="button"
