@@ -11,7 +11,7 @@ const python =
   process.env.PYTHON ||
   execFileSync('python', ['-c', 'import sys;print(sys.executable)'], { encoding: 'utf8' }).trim()
 
-export async function startSandbox(context) {
+export async function startSandbox(context, { localVision = false } = {}) {
   const portProbe = createServer()
   await new Promise((resolve) => portProbe.listen(0, '127.0.0.1', resolve))
   const port = portProbe.address().port
@@ -39,7 +39,12 @@ export async function startSandbox(context) {
       DHANORA_WEB_ORIGIN: origin,
       DHANORA_SANDBOX_TOKEN: token,
       DHANORA_ADMIN_TOKEN: adminToken,
-      DHANORA_EXTRACTOR: 'auto',
+      // Browser and HTTP tests must never inherit a deployment's model endpoint.
+      DHANORA_EXTERNAL_INFERENCE: '0',
+      DHANORA_CHAT_MODEL: '',
+      DHANORA_VISION_MODEL: localVision ? process.env.DHANORA_VISION_MODEL : '',
+      DHANORA_VISION_BASE_URL: localVision ? process.env.DHANORA_VISION_BASE_URL : '',
+      DHANORA_MODEL_KEY: localVision ? process.env.DHANORA_MODEL_KEY : '',
       DHANORA_DEFER_PAYMENT: '0'
     },
     stdio: ['ignore', 'ignore', 'inherit']
