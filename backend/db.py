@@ -24,6 +24,9 @@ CREATE TABLE IF NOT EXISTS shops(merchant TEXT PRIMARY KEY,name_key TEXT NOT NUL
 CREATE TABLE IF NOT EXISTS invoices(merchant TEXT NOT NULL,id TEXT NOT NULL,received TEXT NOT NULL,week TEXT NOT NULL,obligation TEXT,detail TEXT NOT NULL,fields TEXT,mime TEXT,source BYTEA, PRIMARY KEY(merchant,id));
 CREATE INDEX IF NOT EXISTS invoice_week ON invoices(merchant,week,received,id);
 CREATE TABLE IF NOT EXISTS payments(merchant TEXT NOT NULL,obligation TEXT NOT NULL,invoice TEXT NOT NULL,week TEXT NOT NULL,amount BIGINT NOT NULL CHECK(amount>0),intent TEXT NOT NULL,state TEXT NOT NULL CHECK(state IN ('reserved','paid')), PRIMARY KEY(merchant,obligation), UNIQUE(merchant,invoice));
+CREATE INDEX IF NOT EXISTS payment_week ON payments(merchant,week);
+CREATE TABLE IF NOT EXISTS order_allocations(merchant TEXT NOT NULL,invoice TEXT NOT NULL,supplier TEXT NOT NULL,purchase_order TEXT NOT NULL,PRIMARY KEY(merchant,invoice));
+CREATE INDEX IF NOT EXISTS allocations_by_order ON order_allocations(merchant,supplier,purchase_order);
 CREATE TABLE IF NOT EXISTS operations(merchant TEXT NOT NULL,actor TEXT NOT NULL,operation TEXT NOT NULL,key TEXT NOT NULL,fingerprint TEXT NOT NULL,result TEXT NOT NULL,PRIMARY KEY(merchant,actor,operation,key));
 CREATE TABLE IF NOT EXISTS members(id TEXT PRIMARY KEY,login TEXT UNIQUE NOT NULL,org TEXT NOT NULL,shop TEXT NOT NULL,role TEXT NOT NULL,secret TEXT NOT NULL,recovery TEXT NOT NULL,otp TEXT NOT NULL,last_step BIGINT NOT NULL,enabled INTEGER NOT NULL,failures INTEGER DEFAULT 0,locked BIGINT DEFAULT 0);
 CREATE TABLE IF NOT EXISTS sessions(digest TEXT PRIMARY KEY,member TEXT NOT NULL,expires BIGINT NOT NULL);
@@ -224,18 +227,61 @@ class Store:
         return result
 
 
+def link_payment(db, shop, ref, supplier, order):
+    db.run(
+        "INSERT INTO order_allocations(merchant,invoice,supplier,purchase_order) VALUES(?,?,?,?)",
+        shop, ref, supplier, order,
+    )
+
+
+def backfill_orders(db):
+    # Pre-v3 instalment references append ":<previously paid>" to the bill ID.
+    for row in db.all(
+        """SELECT p.merchant,p.invoice,p.obligation FROM payments p
+        LEFT JOIN order_allocations a ON a.merchant=p.merchant AND a.invoice=p.invoice
+        WHERE a.invoice IS NULL"""
+    ):
+        shop, ref = row["merchant"], row["invoice"]
+        bill = ref.rsplit(":", 1)[0] if row["obligation"].startswith("part:") else ref
+        old = db.one(
+            "SELECT fields,detail FROM invoices WHERE merchant=? AND id=?", shop, bill
+        )
+        fields = json.loads(old["fields"] or "{}") if old else {}
+        detail = json.loads(old["detail"]) if old else {}
+        inv = detail.get("invoice", {})
+        supplier = fields.get("supplierId") or inv.get("supplierId")
+        order = (
+            fields.get("purchaseOrderId")
+            or inv.get("purchaseOrderId")
+            or (detail.get("purchaseOrder") or {}).get("id")
+        )
+        if not supplier and row["obligation"].startswith("["):
+            supplier = json.loads(row["obligation"])[0]
+        # Preserve an unmappable legacy claim; never assume its order has funds.
+        link_payment(db, shop, ref, supplier or "", order or "")
+
+
 def initialize(db):
     if db.pg:
-        if db.one("SELECT to_regclass('dhanora.schema_version') AS v")["v"]:
-            return
+        exists = db.one("SELECT to_regclass('dhanora.schema_version') AS v")["v"]
+    else:
+        exists = db.one("SELECT 1 FROM sqlite_master WHERE name='schema_version'")
+    if exists and db.one("SELECT 1 FROM schema_version WHERE version=3"):
+        return
+    if db.pg:
         db.run("SELECT pg_advisory_xact_lock(4192887)")
         db.run("CREATE SCHEMA IF NOT EXISTS dhanora")
         db.run("REVOKE ALL ON SCHEMA dhanora FROM PUBLIC")
-    elif db.one("SELECT 1 FROM sqlite_master WHERE name='schema_version'"):
-        return
     for sql in SCHEMA.split(";"):
         if sql.strip():
             db.run(sql)
+    if not exists:
+        seed(db)
+    backfill_orders(db)
+    db.run("INSERT INTO schema_version VALUES(3) ON CONFLICT DO NOTHING")
+
+
+def seed(db):
     if not db.one("SELECT merchant FROM shops WHERE merchant=?", DEFAULT):
         db.save(initial())
     id = DEMO["trustedSeed"]["historicalPaidInvoiceId"]

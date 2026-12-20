@@ -33,6 +33,8 @@ type Report = {
   passed: number
   checked: number
   caught: number
+  threatsTotal: number
+  labelledMetrics?: { documents: number; compliantDecisions: number; unsafeApprovals: number }
   matched: number
   labelled: number
   elapsedMs: number
@@ -151,17 +153,26 @@ function Simulation({
               { label: 'Run time', message: (report.elapsedMs / 1000).toFixed(2) + ' s' }
             ]}
           />
-          <label>
-            Threats caught manually in this run (optional)
-            <input
-              type="number"
-              min="0"
-              max={report.checked}
-              value={manual}
-              onChange={(e) => baseline(e.target.value)}
-            />
-          </label>
-          {manual !== '' && <p>Difference from your manual baseline · {report.caught - Number(manual)}</p>}
+          {report.labelledMetrics && (
+            <p>
+              Approval compliance on labelled documents · {report.labelledMetrics.compliantDecisions} / {report.labelledMetrics.documents}
+              {' · '}Unsafe approvals · {report.labelledMetrics.unsafeApprovals}
+            </p>
+          )}
+          {report.threatsTotal > 0 && (
+            <label>
+              Threats caught manually in this run (optional)
+              <select value={manual} onChange={(e) => baseline(e.target.value)}>
+                <option value="">No manual review recorded</option>
+                {Array.from({ length: report.threatsTotal + 1 }, (_, n) => (
+                  <option key={n} value={n}>{n} of {report.threatsTotal}</option>
+                ))}
+              </select>
+            </label>
+          )}
+          {manual !== '' && (
+            <p>Difference from your self-reported count · {report.caught - Number(manual)}</p>
+          )}
           <button
             className="btn"
             onClick={() => {

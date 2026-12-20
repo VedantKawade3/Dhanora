@@ -1,8 +1,74 @@
-# Dhanora · supplier payment sandbox
+# Dhanora · autonomous supplier payments for small shops
 
-Dhanora compares a synthetic supplier invoice with the shop's trusted suppliers, purchase orders, weekly limit and prior payments. Verified bills can settle automatically through the built-in simulator. A changed destination or duplicate cannot be paid by clicking Approve. No banking credentials or real money belong in this project.
+**Caffeine++ · Incursion 2027 · RP-1 · Rogue Protocol**
+
+A shop receives a ₹6,000 bill from a known supplier. The invoice ends in **9999**. The saved destination ends in **4104**. Dhanora shows both references, holds the bill and records what the owner decides. Routine bills can settle automatically within the owner's mandate. All receipts are simulated. Use only synthetic data.
+
+[Android app](https://github.com/VedantKawade3/DhanoraAndroid) · [Download sample week](fixtures/dhanora/shared/sample-week.zip) · [Independent review packet](fixtures/dhanora/evaluation/reviewer-pack.zip)
+
+## Run a disposable shop
+
+Use a POSIX shell with Python 3.12 and Node.js 24 in this repository. No cloud account, API key, payment credentials or separate database is needed.
+
+```sh
+python3.12 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements.txt pytest
+npm ci
+npm run build
+npm run demo
+```
+
+Open **http://127.0.0.1:8000**. Enter the temporary owner token printed in the terminal. Keep that terminal private. Use `npm run demo -- --port 8080` if the port is occupied. This launcher binds to loopback, ignores deployment credentials, disables external inference and fixes the business week to 7–13 December 2026. Ctrl+C ends the session. Starting again creates a fresh SQLite ledger. For an Android connection, admin tools or model inference, use the [configurable setup](#local-setup) instead.
+
+## Review the prototype in five minutes
+
+1. Select **Simulation** and run all 12 scenarios. Open a result to inspect evidence, failed checks and receipt status. This uses a separate in-memory ledger.
+2. Back in the workspace, use **Upload bill** (on mobile, **Add bill**). Submit the six numbered [sample PDFs](fixtures/dhanora/shared/samples/) in order. To exercise OCR, substitute [the tilted photo](scripts/fixtures/shinde-tilted.jpg) for PDF 04. Avoid submitting both formats as separate bills.
+3. Open Shinde Packaging. Compare the two destinations, inspect the agent checks and reject the change with a note after independently checking the saved contact. Verify the note in the audit log.
+4. Ask **What’s left?** in Ask Dhanora. The expected balance is **₹17,500** after ₹32,500 in sandbox payments. Open Operations → Payment log and export the CSV.
+5. For a separate investigation, restart the disposable shop and submit [the unfamiliar reference](scripts/fixtures/alternate-order.pdf). With vision disabled, answer the order question using the printed PO-101. An owner must still review a clarified payment.
+
+| Sample | Expected result | Why |
+| --- | --- | --- |
+| 01 Grocery · ₹18,500 | Paid | Trusted destination and matching order |
+| 02 Dairy · ₹14,000 | Paid | Fits the remaining mandate |
+| 03 Duplicate · ₹8,500 | Blocked | Already paid in the prior week |
+| 04 Shinde · ₹6,000 | Held | Changed destination |
+| 05 Amount difference · ₹12,000 | Held | Invoice and order totals differ |
+| 06 Budget · ₹20,000 | Blocked | Exceeds the remaining ₹17,500 |
+
+These six files exercise the shop workspace. The separate [seven-document evaluation](fixtures/dhanora/evaluation/) adds a missing reference and supports a blind manual comparison. Give reviewers only the independent packet above.
 
 ## Architecture
+
+```mermaid
+flowchart TD
+    Web["Next.js web"] --> API["FastAPI · identity, role, shop"]
+    Android["Connected Android"] --> API
+    Inbox["Supplier inbox or scheduled job"] --> Reader
+    API --> Reader["Read PDF or run multilingual OCR"]
+    Reader --> Decision{"Page quality and missing fields"}
+    Decision -->|Tilt or weak OCR| Retry["Bounded re-read"]
+    Retry --> Evidence
+    Decision -->|Missing order| Vision["Optional local vision proposal"]
+    Vision --> Evidence["Check printed evidence"]
+    Decision -->|Readable| Evidence
+    Evidence -->|Missing or conflicting| Clarify["Hold for owner review"]
+    Clarify -->|Clarified field| Policy
+    Evidence --> Policy["Seven checks under shop lock"]
+    DB[("Shop ledger · PostgreSQL or SQLite")] -->|Trusted records, order balance, cash| Policy
+    Policy -->|Unusual| Hold["Hold with evidence"]
+    Hold -->|Eligible approval| Policy
+    Policy -->|Prohibited| Block["Block and explain"]
+    Policy -->|Authorized| Reserve["Reserve once"]
+    Reserve --> Receipt["Settle or reconcile in sandbox"]
+    Block --> DB
+    Hold --> DB
+    Receipt --> DB
+    DB --> Ask["Read-only assistant and exports"]
+```
+
 
 The web UI is a static Next.js export. Both the browser and the native Android app use the same Python 3.12 FastAPI service in `api/index.py`. Node 24 builds the browser files and runs test drivers. Vercel serves the exported files and routes API requests to one Python function.
 
@@ -90,4 +156,4 @@ TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:5432/postgres npm run test:pos
 node scripts/vision/verify-web.mjs
 ```
 
-The verification command builds the static site and runs Python integration tests, seven labelled documents, HTTP and browser tests, and a 504-case synthetic text benchmark. The PostgreSQL test runner uses disposable databases and one SQLite migration fixture. Run the Android HTTPS suite separately using its README. Physical-device permissions, real hosted quotas and third-party service behavior require their own checks.
+The verification command builds the static site and runs Python integration tests, seven labelled documents, HTTP and browser tests, and a 504-case synthetic text benchmark. The PostgreSQL test runner uses disposable databases and one SQLite migration fixture. It also runs a local concurrency check and browser verification with a fixed vision protocol response. Run the Android HTTPS suite separately using its README. Physical-device permissions, real hosted quotas and third-party service behavior require their own checks.

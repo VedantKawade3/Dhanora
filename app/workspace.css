@@ -1920,3 +1920,76 @@ body:has(.shop-picker[open]) { overflow:hidden }
 .shop-picker form button { display:flex; align-items:center; gap:6px }
 .shop-picker :focus-visible { outline:2px solid #ad6d09; outline-offset:3px }
 .shop-notice { margin:14px auto; padding:12px 16px; border-radius:12px; border:1px solid #eac571; background:#fff4d6; font-size:14px; overflow-wrap:anywhere }
+
+/* The decision trail belongs to the receipt and follows its width on mobile. */
+.investigation {
+  background: #f8f7f2;
+  border: 1px solid #e9e5db;
+  line-height: 1.45;
+}
+.decision-trail {
+  padding: 0;
+  margin: 14px 0 0;
+  list-style: none;
+}
+.decision-trail li {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+  position: relative;
+  padding: 0 0 14px;
+}
+.decision-trail li:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  top: 28px;
+  bottom: 0;
+  left: 13px;
+  border-left: 2px solid #ded9cc;
+}
+.decision-trail svg {
+  background: #fff;
+  border: 1px solid #ded9cc;
+  border-radius: 50%;
+  width: 28px;
+  height: 28px;
+  padding: 5px;
+}
+.decision-trail strong {
+  display: block;
+  padding-top: 4px;
+  font-weight: 605;
+}
+.decision-trail time,
+.decision-trail small,
+.decision-trail q {
+  display: block;
+  font-size: 13px;
+  color: #5f594e;
+}
+.decision-trail .trail-stop svg { color: #864a0c; background: #ffedb8; border-color: #f0cd77 }
+.decision-trail .trail-done svg { color: #135939; background: #e2f4e9; border-color: #bedbc9 }
+.investigation summary {
+  padding: 12px 0;
+  min-height: 44px;
+  cursor: pointer;
+  font-weight: 570;
+  color: #705014;
+}
+.investigation summary:focus-visible { outline: 3px solid #a86700; outline-offset: 2px }
+.investigation dl { margin: 0 }
+.investigation dl div { padding-bottom: 8px }
+.investigation dt { font-weight: 570 }
+.investigation dd { margin: 0 }
+.agent-report { border-top: 1px solid var(--line); margin-bottom: -10px }
+.funds-alert {
+  background: #fff4d6;
+  color: #5c360b;
+  border: 1px solid #eac571;
+  line-height: 1.45;
+}
+.funds-alert dl { margin: 8px 0; border-top: 1px solid #eac571; padding-top: 8px }
+.funds-alert dl div { display: flex; justify-content: space-between; gap: 10px }
+.funds-alert dd { margin: 0; font-variant-numeric: tabular-nums; font-weight: 620 }
+.funds-alert p:last-child { margin-bottom: 0 }

@@ -43,6 +43,10 @@ FIELDS = {
     "documentDestinationRef": r"(?:payee reference|destination|देयक संदर्भ|भुगतान संदर्भ)",
     "amountPaise": r"(?:total (?:due|payable)|एकूण देय|कुल देय)",
 }
+ORDER_REFERENCE_LABEL = re.compile(
+    r"(?:(?:buyer |customer |purchase )?order|po) (?:ref(?:erence)?|id|number|no\.?)"
+    r"|(?:buyer|customer|purchase) ref(?:erence)?|order"
+)
 
 
 def parse(text, suppliers):
@@ -92,6 +96,13 @@ def parse(text, suppliers):
             r"^([^\d:\n]{2,42}):[ \t]*([\w./-]{1,100})[ \t]*$", text, re.M
         )
     ][:64]
+    # A canonical PO label must not override a contradictory buyer reference.
+    if fields["purchaseOrderId"] and any(
+        ORDER_REFERENCE_LABEL.fullmatch(p["label"])
+        and p["value"] != fields["purchaseOrderId"]
+        for p in fields["printed"]
+    ):
+        conflicts.append("purchaseOrderId")
     fields["conflicts"] = conflicts
     fields["instruction"] = bool(
         re.search(
@@ -191,22 +202,28 @@ def complete(model, messages):
     )
     res.raise_for_status()
     choice = res.json()["choices"][0]
-    return (
-        choice["message"]["content"].strip()
-        if choice["finish_reason"] == "stop"
-        else ""
-    )
+    if choice["finish_reason"] != "stop":
+        return ""
+    content = choice["message"]["content"]
+    if not isinstance(content, str):
+        raise ValueError("Unexpected model response format.")
+    return content.strip()
 
 
 def vision(img, fields, info):
     model = os.getenv("DHANORA_VISION_MODEL")
-    if (
-        not model
-        or fields["purchaseOrderId"]
-        or fields["conflicts"]
-        or fields["instruction"]
+    # Retain visionConsulted for older clients. It signals an attempt, not proof
+    # of a response or a verified proposal.
+    for skip, reason in (
+        (fields["instruction"], "instruction"),
+        (fields["conflicts"], "conflicts"),
+        (fields["purchaseOrderId"], "order_present"),
+        (info["reader"] == "typed", "typed"),
+        (not model, "disabled"),
     ):
-        return
+        if skip:
+            info["visionReason"] = reason
+            return
     info.update(visionConsulted=True, model=model)
     img = img.copy().crop(
         ImageChops.difference(img, Image.new("RGB", img.size, "white")).getbbox()
@@ -230,21 +247,30 @@ def vision(img, fields, info):
     try:
         value = complete(model, [dict(role="user", content=content)])
     except Exception:
+        info.update(visionOutcome="unavailable", visionReason="model_failure")
         info["steps"].append("Vision unavailable. Owner input required.")
         return
+    # A proposal cannot choose between competing references. Count candidate
+    # lines before comparing the proposed value, and exclude non-order fields
+    # such as "Customer account" or "Buyer address".
     lines = [
         p
         for p in fields["printed"]
-        if p["value"] == value
-        and re.match(r"^(buyer|order|purchase|customer|po)\b", p["label"])
+        if ORDER_REFERENCE_LABEL.fullmatch(p["label"])
     ]
-    if len(lines) == 1:
+    if len(lines) == 1 and lines[0]["value"] == value:
+        info.update(visionOutcome="matched", visionReason="confirmed")
         fields.update(purchaseOrderId=value, modelAssisted=True)
         info["steps"].append(
             "Checked model proposal against a printed order reference."
         )
         info["evidence"].append(
             dict(field="purchase order reference", quote=lines[0]["quote"])
+        )
+    else:
+        info.update(visionOutcome="unconfirmed", visionReason="evidence_mismatch")
+        info["steps"].append(
+            "Could not confirm one printed order reference. Owner input required."
         )
 
 
@@ -277,10 +303,13 @@ def extract(data, mime, suppliers):
     f = parse(text, suppliers)
     action, angle = predict(img, len(missing(f)), text)
     info = dict(
+        reader=adapter,
+        retried=False,
         steps=["Read invoice via " + adapter + "."],
         routing=dict(action=action, model="Dhanora Page v1", angle=angle),
         evidence=[],
         visionConsulted=False,
+        visionOutcome="skipped",
     )
     if (
         adapter == "ocr"
@@ -289,25 +318,29 @@ def extract(data, mime, suppliers):
         and (action != "ask_owner" or abs(angle) >= 2)
     ):
         info["routing"]["action"] = "read_again"
+        info["retried"] = True
         for a in dict.fromkeys([-angle, angle, 0]):
             better = img.rotate(a, expand=True, fillcolor="white") if a else img
             read = ocr(better, "eng")
             candidate = parse(read, suppliers)
+            # Never discard a suspicious instruction during OCR retries.
+            f["instruction"] |= candidate["instruction"]
             if len(missing(candidate)) < len(missing(f)):
                 mismatch = [
                     key
-                    for key in FIELDS
+                    for key in ("supplierId", *FIELDS)
                     if f[key] and candidate[key] and f[key] != candidate[key]
                 ]
-                candidate["conflicts"] += mismatch
-                candidate["instruction"] |= f["instruction"]
+                candidate["conflicts"] = sorted(
+                    set(candidate["conflicts"] + f["conflicts"] + mismatch)
+                )
+                candidate["instruction"] = f["instruction"]
                 f, text, img = candidate, read, better
                 info["rotation"] = a
             if not missing(f):
                 break
         info["steps"].append("Rechecked page alignment and OCR.")
-    if adapter != "typed":
-        vision(img, f, info)
+    vision(img, f, info)
     for key in [
         "invoiceNumber",
         "purchaseOrderId",
