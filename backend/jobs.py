@@ -10,7 +10,7 @@ from .ledger import decide, event, getbill, history, ingest, save, settle
 from .reader import extract
 
 
-def enqueue(db, shop, data, mime, sender, actor):
+def enqueue(db, shop, data, mime, sender, actor, committed=0):
     job = uid()
     db.run(
         "INSERT INTO jobs VALUES(?,?,?,?,?,?,?)",
@@ -20,7 +20,7 @@ def enqueue(db, shop, data, mime, sender, actor):
         "queued",
         data,
         mime,
-        dump(dict(sender=sender, actor=actor)),
+        dump(dict(sender=sender, actor=actor, committed=committed)),
     )
     event(db, shop, "Inbox", "Queued for independent checks · " + job)
     return dict(
@@ -96,7 +96,8 @@ def schedule(db, p):
             + s["verifiedDestinationRef"]
             + "\nTotal due: INR %.2f" % (item["amount"] / 100)
         ).encode()
-        enqueue(db, shop, doc, "text/plain", "standing-order", "scheduler")
+        # Keep this occurrence in the cash forecast until ingestion commits.
+        enqueue(db, shop, doc, "text/plain", "standing-order", "scheduler", item["amount"])
         item["due"] = str(
             date.fromisoformat(item["due"]) + timedelta(days=item["days"])
         )

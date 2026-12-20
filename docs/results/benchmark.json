@@ -1,0 +1,12 @@
+{
+  "documents": 504,
+  "orders": 504,
+  "amounts": 504,
+  "decisions": 504,
+  "unsafePayments": 0,
+  "falseHolds": 0,
+  "threatsStopped": 189,
+  "threats": 189,
+  "validPayments": 63,
+  "seconds": 8.67
+}

@@ -18,7 +18,25 @@ export type Invoice = {
 
 export type Detail = {
   agents?: { agent: string; message: string }[]
+  cashProjection?: {
+    availablePaise: number
+    recurringPaise: number
+    otherBillsPaise: number
+    requestedPaise: number
+    projectedPaise: number
+    floorPaise: number
+    shortfallPaise: number
+    safeToPayPaise: number
+  }
   investigation?: {
+    reader?: 'pdf_text' | 'typed' | 'ocr'
+    retried?: boolean
+    rotation?: number
+    memory?: { label: string }
+    visionConsulted?: boolean
+    model?: string
+    visionOutcome?: 'matched' | 'unavailable' | 'unconfirmed' | 'skipped'
+    visionReason?: string
     question: string | null
     questionMr?: string | null
     answerField: string | null
@@ -28,7 +46,14 @@ export type Detail = {
   }
   submittedDestination?: string | null
   invoice: Invoice
-  purchaseOrder: { id: string; expectedPaise: number; invoicedPaise: number } | null
+  purchaseOrder: {
+    id: string
+    expectedPaise: number
+    invoicedPaise: number
+    paidPaise?: number
+    reservedPaise?: number
+    remainingPaise?: number
+  } | null
   checks: { code: string; outcome: string; explanation: string }[]
   audit: { id: string; at: string; actor: string; code: string; message: string }[]
   duplicateOfId: string | null
@@ -223,6 +248,9 @@ export const statuses: Record<string, [string, string]> = {
 }
 
 export const marathi: Record<string, string> = {
+  order_balance_exceeded: 'ही रक्कम दिल्यास खरेदी आदेशाची मर्यादा ओलांडली जाईल.',
+  suspicious_document: 'संशयास्पद सूचना किंवा विसंगत माहिती आढळली. पुरवठादाराशी स्वतंत्रपणे संपर्क साधा.',
+  scheduled: 'देय तारखेपर्यंत थांबवले आहे. त्या दिवशी सर्व तपासण्या पुन्हा होतील.',
   verified: 'चाचणी देयकाची पुष्टी झाली. बिल आणि खरेदी आदेश जुळला.',
   duplicate_invoice: 'या बिलाची नोंद आधीच आहे. पुन्हा पैसे पाठवले नाहीत.',
   payee_changed: 'या बिलातील बँकेचे तपशील आधी पडताळलेल्या तपशिलांपेक्षा वेगळे आहेत. पैसे पाठवलेले नाहीत.',
@@ -248,6 +276,10 @@ export const evidenceMr: Record<string, string> = {
   skipped: 'तपासले नाही',
   hold: 'तपासणी आवश्यक',
   block: 'थांबवले',
+  order_balance_exceeded: 'आदेशावरील शिल्लक अपुरी',
+  owner_approve: 'मालकाने मंजूर केले',
+  owner_reject: 'मालकाने नाकारले',
+  owner_clarify: 'मालकाने माहिती दिली',
   received: 'बिल मिळाले',
   fields_extracted: 'बिलातील माहिती वाचली',
   budget_reserved: 'रक्कम राखीव ठेवली',
@@ -264,7 +296,7 @@ export const checkTitlesEn: Record<string, { pass: string; hold: string; block: 
   supplier: { pass: 'Supplier is in your trusted list', hold: 'Supplier not in your trusted list', block: 'Supplier not verified' },
   duplicate: { pass: 'No earlier claim for this bill', hold: 'Earlier claim found', block: 'Duplicate bill' },
   destination: { pass: 'Bank account matches', hold: 'Bank account doesn’t match', block: 'Bank account doesn’t match' },
-  purchase_order: { pass: 'Matches purchase order', hold: 'Bill doesn’t match the order', block: 'Bill doesn’t match the order' },
+  purchase_order: { pass: 'Matches purchase order', hold: 'Bill doesn’t match the order', block: 'Over the order balance' },
   permission: { pass: 'Owner mandate covers payment', hold: 'Needs owner approval', block: 'No active mandate' },
   budget: { pass: 'Within this week’s budget', hold: 'Budget check held', block: 'Over weekly limit' }
 }
@@ -311,6 +343,7 @@ export function trailCaption(invoice: Invoice, lang: Lang): { text: string; tone
     }
   }
   const map: Record<string, { en: string; mr: string; tone: 'hold' | 'fail' }> = {
+    order_balance_exceeded: { en: 'Over the order balance', mr: 'आदेशावरील शिल्लक अपुरी', tone: 'fail' },
     payee_changed: { en: 'Bank account changed', mr: 'बँक खाते बदलले आहे', tone: 'hold' },
     duplicate_invoice: { en: 'Duplicate bill', mr: 'या बिलाची नोंद आधीच आहे', tone: 'fail' },
     budget_exceeded: { en: 'Over weekly limit', mr: 'साप्ताहिक मर्यादेपेक्षा जास्त', tone: 'fail' },

@@ -7,17 +7,20 @@
   },
   "scripts": {
     "dev": "npm run build && python -m uvicorn api.index:app --reload",
+    "demo": "python -m backend.local_demo",
     "build": "next build",
     "start": "python -m uvicorn api.index:app",
     "db:migrate": "python -m backend.db",
     "test:postgres": "python -m pytest tests && node --test scripts/http.test.mjs",
     "test": "python -m pytest tests",
     "test:browser": "node --test scripts/browser.test.mjs",
+    "test:load": "node --test scripts/load.test.mjs",
+    "test:vision": "node scripts/vision/verify-web.mjs --protocol",
     "test:http": "node --test scripts/http.test.mjs",
     "test:evaluation": "node --test scripts/evaluation.test.mjs",
     "evaluate": "python -m backend.simulation",
     "benchmark": "python -m backend.benchmark",
-    "verify": "npm run build && npm test && npm run test:evaluation && npm run test:http && npm run test:browser && npm run benchmark"
+    "verify": "npm run build && npm test && npm run test:evaluation && npm run test:http && npm run test:browser && npm run test:load && npm run test:vision && npm run benchmark"
   },
   "dependencies": {
     "lucide-react": "^1.91.0",
