@@ -8,47 +8,21 @@ from decimal import Decimal
 
 from .access import profiles
 from .db import require, today, week
-from .ledger import budget, history, money
+from .ledger import budget, cash_plan, history, money, outstanding
 from .reader import complete
 
 
 def forecast(db, p):
-    id = p["merchant"]["id"]
-    b = budget(db, p)
-    cash = db.get(id, "config", "cash")
-    reserve = cash.get("floor", 0)
-    opening = cash.get("opening", b["limitPaise"])
-    available = (
-        opening
-        + cash.get("inflow", 0)
-        - cash.get("outflow", 0)
-        - b["spentPaise"]
-        - b["reservedPaise"]
-    )
-    horizon = today() + timedelta(days=7)
-    recurring = sum(
-        r["amount"] * (1 + (horizon - date.fromisoformat(r["due"])).days // r["days"])
-        for r in db.records(id, "recurring", 1000)
-        if r["due"] <= str(horizon) and r["active"]
-    )
-    projected = available - recurring
+    f = cash_plan(db, p, history(db, p["merchant"]["id"]))
+    projected = f["available"] - f["recurring"]
+    room = f["budget"]["remainingPaise"] - f["recurring"]
     plan = []
-    bills = history(db, id)
-    pending = [
-        i
-        for i in bills
-        if i["status"] == "held"
-        and i["reasonCode"] in ("owner_approval_required", "scheduled")
-    ]
-    for bill in sorted(
-        pending, key=lambda x: (x.get("due") or "9999", x["receivedAt"])
-    ):
-        cost = bill["amountPaise"] - bill.get("paidPaise", 0)
-        eligible = cost <= min(
-            projected - reserve, b["remainingPaise"] - available + projected
-        )
+    for bill in f["pending"]:
+        cost = outstanding(bill)
+        eligible = cost <= min(projected - f["floor"], room)
         if eligible:
             projected -= cost
+            room -= cost
         plan.append(
             dict(
                 label=("Review · " if eligible else "Defer · ")
@@ -61,17 +35,7 @@ def forecast(db, p):
                 bill=bill["id"],
             )
         )
-    owed = sum(i["amountPaise"] - i.get("paidPaise", 0) for i in pending)
-    return dict(
-        available=available,
-        projected=available - owed - recurring,
-        owed=owed,
-        recurring=recurring,
-        floor=reserve,
-        plan=plan,
-        budget=b,
-        source="Cash inputs" if cash else "Budget proxy",
-    )
+    return dict(f, plan=plan)
 
 
 def assistant_context(db, u, p, data):
@@ -166,16 +130,27 @@ def answer(c, data):
         and re.search("afford|can i pay|if |अगर|जर|शक|sakta|karu|परवड", q)
         and "maintain" not in q
     ):
-        cost = (
-            int(Decimal(amount[1].replace(",", "")) * 100)
-            if amount and amount[1].replace(",", "").split(".")[0].isdigit()
-            else sum(i["amountPaise"] or 0 for i in prior)
-        )
+        if amount and amount[1].replace(",", "").split(".")[0].isdigit():
+            cost = int(Decimal(amount[1].replace(",", "")) * 100)
+            projected = f["projected"] - cost
+        else:
+            # Follow-up on a review list. Its unpaid amounts may already be
+            # in the shared plan, so only subtract incremental commitments.
+            pending = {bill["id"] for bill in f["pending"]}
+            cost = sum((i["amountPaise"] or 0) - i.get("paidPaise", 0) for i in prior)
+            included = sum(outstanding(i) for i in prior if i["id"] in pending)
+            projected = f["projected"] + included - cost
         diff = money(abs(left - cost))
         text = (
             t("Remaining ", "शिल्लक ", "शेष ")
             if cost <= left
             else t("Short by ", "कमतरता ", "कमी ")
+        )
+        gap = f["floor"] - projected
+        warning = (
+            t(". Below the reserve by ", ". राखीव रकमेतील तूट ", ". आरक्षित राशि से कम ")
+            + money(gap)
+            if gap > 0 else ""
         )
         return reply(
             text
@@ -183,7 +158,8 @@ def answer(c, data):
             + t(". No payment was sent.", ". पेमेंट केले नाही.", ". भुगतान नहीं हुआ।")
             + " "
             + t("Projected cash ", "अंदाजित रोख ", "अनुमानित नकदी ")
-            + money(f["projected"] - cost),
+            + money(projected)
+            + warning,
             prior,
         )
     if prior and re.search(r"why|reason|काय|का |क्यों|kyu|explain", q):
@@ -249,12 +225,11 @@ def answer(c, data):
         reserve = f["floor"]
         if amount and "maintain" in q and amount[1].replace(",", "").isdigit():
             reserve = int(amount[1].replace(",", "")) * 100
-        room = min(f["available"] - reserve - f["recurring"], left)
+        room = min(f["available"] - reserve, left) - f["recurring"]
         items = []
-        for row in f["plan"]:
-            bill = next((i for i in bills if i["id"] == row["bill"]), None)
-            if bill and bill["amountPaise"] - bill.get("paidPaise", 0) <= room:
-                room -= bill["amountPaise"] - bill.get("paidPaise", 0)
+        for bill in f["pending"]:
+            if outstanding(bill) <= room:
+                room -= outstanding(bill)
                 items.append(bill)
         return reply(
             t(

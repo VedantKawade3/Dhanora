@@ -6,7 +6,7 @@ import re
 import statistics
 from datetime import date, timedelta
 
-from .db import claim, clean, dump, integer, now, require, today, uid, week
+from .db import claim, clean, dump, integer, link_payment, now, require, today, uid, week
 from .reader import missing, question
 
 REASONS = {
@@ -14,6 +14,7 @@ REASONS = {
     "duplicate_invoice": "A payment claim already exists for this bill.",
     "payee_changed": "The destination changed. Verify independently using a saved contact.",
     "po_mismatch": "The purchase order or total does not match.",
+    "order_balance_exceeded": "Paid or reserved funds leave too little on this order. Check its payment history.",
     "budget_exceeded": "This payment would exceed the weekly budget.",
     "extraction_uncertain": "Required fields are missing or conflicting. Check the original.",
     "unverified_supplier": "The supplier is not verified for this shop.",
@@ -62,6 +63,123 @@ def budget(db, p):
         spentPaise=row["paid"],
         reservedPaise=row["reserved"],
         remainingPaise=limit - row["paid"] - row["reserved"],
+    )
+
+
+def order_balance(db, shop, order, total):
+    # Shop writes are serialized in transaction(shop). Read all weeks, including
+    # unconfirmed reservations and each instalment, before any new reservation.
+    row = db.one(
+        """SELECT
+        COALESCE(SUM(CASE WHEN p.state='paid' THEN p.amount ELSE 0 END),0) AS paid,
+        COALESCE(SUM(CASE WHEN p.state='reserved' THEN p.amount ELSE 0 END),0) AS reserved,
+        COUNT(CASE WHEN a.purchase_order='' OR a.supplier='' THEN 1 END) AS unresolved
+        FROM order_allocations a JOIN payments p
+          ON p.merchant=a.merchant AND p.invoice=a.invoice
+        WHERE a.merchant=? AND a.supplier IN (?, '') AND a.purchase_order IN (?, '')""",
+        shop, order["supplierId"], order["id"],
+    )
+    paid, reserved = int(row["paid"]), int(row["reserved"])
+    return dict(
+        id=order["id"],
+        expectedPaise=order["expectedPaise"],
+        invoicedPaise=total,
+        paidPaise=paid,
+        reservedPaise=reserved,
+        remainingPaise=max(0, order["expectedPaise"] - paid - reserved)
+        if not row["unresolved"] else 0,
+        unresolved=bool(row["unresolved"]),
+    )
+
+
+def outstanding(bill):
+    return bill["amountPaise"] - bill.get("paidPaise", 0)
+
+
+def order_key(bill):
+    return bill.get("supplierId"), bill.get("purchaseOrderId") or bill["id"]
+
+
+def cash_plan(db, p, bills, exclude_order=None):
+    """Common inputs to authorization, the cash plan and the assistant."""
+    shop = p["merchant"]["id"]
+    b = budget(db, p)
+    cash = db.get(shop, "config", "cash")
+    available = (
+        cash.get("opening", b["limitPaise"])
+        + cash.get("inflow", 0)
+        - cash.get("outflow", 0)
+        - b["spentPaise"]
+        - b["reservedPaise"]
+    )
+    horizon = today() + timedelta(days=7)
+    recurring = 0
+    for row in db.run("SELECT value FROM records WHERE shop=? AND kind='recurring'", shop):
+        rule = json.loads(row["value"])
+        if rule["active"] and rule["due"] <= str(horizon):
+            days = (horizon - date.fromisoformat(rule["due"])).days
+            recurring += rule["amount"] * (1 + days // rule["days"])
+    # The scheduler advances the recurrence when queuing, ahead of ingestion.
+    # A job becomes 'done' atomically with booking its bill.
+    for row in db.run(
+        "SELECT meta FROM jobs WHERE shop=? AND state IN ('queued','failed')", shop
+    ):
+        recurring += json.loads(row["meta"]).get("committed", 0)
+
+    # Two competing references for a single order represent only one payable.
+    # Include an outstanding partially settled bill ahead of a competing hold.
+    used = {order_key(i) for i in bills if i["status"] in ("paid", "processing")}
+    used.add(exclude_order)
+    candidates = [
+        i for i in bills
+        if i["status"] == "held"
+        and i["reasonCode"] in ("owner_approval_required", "scheduled")
+        and (not i.get("due") or i["due"] <= str(horizon))
+    ]
+    pending = []
+    for bill in sorted(
+        candidates,
+        key=lambda i: (
+            not i.get("paidPaise"),
+            i["reasonCode"] != "scheduled",
+            i.get("due") or "9999",
+            i["receivedAt"],
+        ),
+    ):
+        key = order_key(bill)
+        if key not in used:
+            used.add(key)
+            pending.append(bill)
+    owed = sum(map(outstanding, pending))
+    scheduled = sum(outstanding(i) for i in pending if i["reasonCode"] == "scheduled")
+    return dict(
+        available=available,
+        projected=available - owed - recurring,
+        owed=owed,
+        scheduled=scheduled,
+        recurring=recurring,
+        floor=cash.get("floor", 0),
+        pending=pending,
+        budget=b,
+        source="Cash inputs" if cash else "Budget proxy",
+    )
+
+
+def cash_projection(plan, amount, approved=False):
+    # Pending *discretionary* approvals inhibit automation. An owner choosing
+    # which to pay first is still bound by scheduled commitments and the reserve.
+    other = plan["scheduled"] if approved else plan["owed"]
+    funds = plan["available"] - plan["recurring"] - other
+    after = funds - amount
+    return dict(
+        availablePaise=plan["available"],
+        recurringPaise=plan["recurring"],
+        otherBillsPaise=other,
+        requestedPaise=amount,
+        projectedPaise=after,
+        floorPaise=plan["floor"],
+        shortfallPaise=max(0, plan["floor"] - after),
+        safeToPayPaise=max(0, min(plan["budget"]["remainingPaise"], funds - plan["floor"])),
     )
 
 
@@ -216,20 +334,16 @@ def decide(db, p, d, f, approved=False, installment=None, defer=False):
     )
     if paid:
         require(prior and prior["invoice"] == bid, "Original payment missing.", 409)
-    bal = budget(db, p)["remainingPaise"]
-    rules = db.get(shop, "config", "cash")
-    floor = rules.get("floor", 0)
-    remaining = bal - amount
-    after = remaining
-    if "opening" in rules:
-        after = (
-            rules["opening"]
-            + rules.get("inflow", 0)
-            - rules.get("outflow", 0)
-            - mandate["weeklyLimitPaise"]
-            + remaining
-        )
+    po = order_balance(db, shop, order, total) if order else None
+    matches = po and po["expectedPaise"] == total
+    # Even an approval for a small instalment cannot open a second invoice
+    # against a partially used order. Compare the entire outstanding claim.
+    exceeds = matches and total - paid > po["remainingPaise"]
     bills = [b for b in history(db, shop) if b["id"] != bid]
+    key = (order["supplierId"], order["id"]) if order else None
+    plan = cash_plan(db, p, bills, exclude_order=key)
+    projection = cash_projection(plan, amount, approved)
+    remaining = plan["budget"]["remainingPaise"] - amount
     f["duplicateDestination"] = bool(
         s
         and any(
@@ -239,8 +353,13 @@ def decide(db, p, d, f, approved=False, installment=None, defer=False):
         )
     )
     flags = risk(f, s, order, bills, p)
-    if remaining >= 0 and after < floor:
-        flags.append("Projected cash would fall below the selected reserve.")
+    if po and po["unresolved"]:
+        flags.append("Reconcile missing order information on a previous payment.")
+    if remaining >= 0 and projection["shortfallPaise"]:
+        flags.append(
+            "Projected cash would fall " + money(projection["shortfallPaise"])
+            + " below the reserve after 7-day commitments."
+        )
     scheduled = bool(
         order
         and order.get("due")
@@ -292,8 +411,8 @@ def decide(db, p, d, f, approved=False, installment=None, defer=False):
         ),
         (
             "purchase_order",
-            order and order["expectedPaise"] == total,
-            "po_mismatch",
+            matches and not exceeds,
+            "order_balance_exceeded" if exceeds else "po_mismatch",
             "Supplier, order and amount match.",
         ),
         (
@@ -321,13 +440,11 @@ def decide(db, p, d, f, approved=False, installment=None, defer=False):
     d.update(
         checks=[],
         submittedDestination=mask(f.get("documentDestinationRef")),
-        purchaseOrder=dict(
-            id=order["id"], expectedPaise=order["expectedPaise"], invoicedPaise=total
-        )
-        if order
-        else None,
+        purchaseOrder=po,
+        cashProjection=projection,
         duplicateOfId=None,
     )
+    blocks = {"budget_exceeded", "duplicate_invoice", "order_balance_exceeded"}
     for code, ok, why, yes in checks:
         if outcome:
             status, msg = "skipped", "An earlier check stopped this bill."
@@ -335,26 +452,25 @@ def decide(db, p, d, f, approved=False, installment=None, defer=False):
             status, msg = "pass", yes
         else:
             outcome = why
-            status = "block" if code in ["budget", "duplicate"] else "hold"
+            status = "block" if why in blocks else "hold"
             msg = REASONS[why]
         d["checks"].append(dict(code=code, outcome=status, explanation=msg))
     if outcome == "duplicate_invoice":
         d["duplicateOfId"] = prior["invoice"]
-    waiting = sum(
-        (b["amountPaise"] or 0) - b.get("paidPaise", 0)
-        for b in bills
-        if b["reasonCode"] in ("owner_approval_required", "scheduled")
-    )
     agents = [
         ("Risk review", " ".join(flags) or "No anomaly signals found."),
         (
             "Cash flow",
-            f"After this request {money(remaining)} of budget would remain. Other approvals total {money(waiting)}.",
+            f"After this request {money(remaining)} of budget would remain. "
+            f"Projected cash {money(projection['projectedPaise'])} after "
+            f"{money(projection['recurringPaise'])} recurring and "
+            f"{money(projection['otherBillsPaise'])} other bills. "
+            f"Reserve {money(projection['floorPaise'])}.",
         ),
         (
             "Order matching",
-            order["id"] + " · " + money(order["expectedPaise"])
-            if order
+            f"{po['id']} · {money(po['remainingPaise'])} available of {money(po['expectedPaise'])}."
+            if po
             else "No matching order.",
         ),
         (
@@ -381,12 +497,16 @@ def decide(db, p, d, f, approved=False, installment=None, defer=False):
         inv.update(
             reasonCode=outcome,
             summary=REASONS[outcome],
-            status="blocked"
-            if outcome in ("duplicate_invoice", "budget_exceeded")
-            else "held",
+            status="blocked" if outcome in blocks else "held",
         )
         audit(d, "system", outcome, inv["summary"])
     else:
+        require(
+            not projection["shortfallPaise"],
+            f"Cash reserve short by {money(projection['shortfallPaise'])}. "
+            f"Pay at most {money(projection['safeToPayPaise'])} or defer.",
+            422, "cash_reserve",
+        )
         intent = "sandbox-" + uid()
         ref = bid if not paid else bid + ":" + str(paid)
         db.run(
@@ -399,6 +519,7 @@ def decide(db, p, d, f, approved=False, installment=None, defer=False):
             intent,
             "reserved",
         )
+        link_payment(db, shop, ref, order["supplierId"], order["id"])
         d["pending"] = dict(ref=ref, amount=amount, intent=intent)
         inv.update(
             status="processing",
