@@ -106,6 +106,30 @@ def test_upgrade_preserves_instalments_and_pending_reservations(monkeypatch):
     assert denied["purchaseOrder"]["remainingPaise"] == 0
 
 
+def test_concurrent_upgrade_keeps_unmapped_claims_and_isolates_other_shops():
+    paid = submit("F-123")["invoice"]
+    assert paid["status"] == "paid"
+    with transaction() as db:
+        db.save(initial("branch", "Branch Two"))
+        # A legacy payment can outlive its original invoice. Its order cannot
+        # safely be inferred from a new invoice for the same supplier.
+        db.run("DELETE FROM invoices WHERE merchant=? AND id=?", DEFAULT, paid["id"])
+        db.run("DROP TABLE order_allocations")
+        db.run("DELETE FROM schema_version WHERE version=3")
+    with ThreadPoolExecutor(2) as pool:
+        retries = list(pool.map(submit, ("F-124", "F-125")))
+    for result in retries:
+        assert result["invoice"]["reasonCode"] == "order_balance_exceeded"
+        assert result["purchaseOrder"]["unresolved"]
+        assert result["purchaseOrder"]["remainingPaise"] == 0
+    assert get("budget")["spentPaise"] == 1_850_000
+    assert submit("F-123", shop="branch")["invoice"]["status"] == "paid"
+    with transaction() as db:
+        assert db.one("SELECT COUNT(*) AS n FROM payments")["n"] == db.one(
+            "SELECT COUNT(*) AS n FROM order_allocations"
+        )["n"]
+
+
 def test_projected_shortage_holds_payment_and_enforces_reserve_on_approval():
     cash()
     repeat()

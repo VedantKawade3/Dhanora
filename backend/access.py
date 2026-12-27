@@ -6,6 +6,7 @@ import re
 import secrets
 import time
 import unicodedata
+from datetime import datetime, timezone
 
 import pyotp
 
@@ -211,7 +212,12 @@ def login(db, data):
         ok = (
             matches(secret_hash(password, user["id"]), user["secret"])
             and user["last_step"] < step
-            and pyotp.TOTP(user["otp"]).verify(clean(data.get("otp", ""), 6, True))
+            # Verify the same time step we record, even if password verification
+            # crosses the next 30-second boundary.
+            and pyotp.TOTP(user["otp"]).verify(
+                clean(data.get("otp", ""), 6, True),
+                for_time=datetime.fromtimestamp(stamp, timezone.utc),
+            )
         )
     if not ok:
         db.run(
