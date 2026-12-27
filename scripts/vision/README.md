@@ -11,7 +11,9 @@ python -m pytest -q tests/test_vision.py
 node scripts/vision/verify-web.mjs --protocol
 ```
 
-These commands use isolated loopback services with controlled responses. They exercise the image request, response handling, invoice policy, persistence and web UI. They provide **no evidence of model accuracy**. Protocol mode writes no model proof files.
+These commands use isolated loopback services with controlled responses. They exercise the image request, response handling, invoice policy, persistence and web UI. They provide **no evidence of model accuracy**. Protocol mode writes no model proof files. The loopback fixture checks for a PNG image and the order question. It rejects requests with a live model alias or an authorization header. Both clients must receive a held invoice with no payment and no reservation.
+
+To exercise the same fixture through Android, run `node scripts/verify-connected.mjs ../Dhanora --protocol` in the sibling Android checkout. For the full two-repository gate use `bash scripts/verify-round2.sh` there. See the Android README for prerequisites and the optional portable graphics profile.
 
 ## Run with local weights
 

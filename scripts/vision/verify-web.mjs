@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module'
-import { createServer } from 'node:http'
+import { fixtureModel, startProtocolFixture } from './protocol.mjs'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { writeFileSync } from 'node:fs'
@@ -8,8 +8,9 @@ const { startSandbox } = await import(pathToFileURL(resolve('scripts/test-server
 const { chromium } = createRequire(resolve('package.json'))('playwright-core')
 
 const protocol = process.argv.includes('--protocol')
-const model = protocol ? 'Dhanora-Protocol-Fixture' : 'SmolVLM2-2.2B-Instruct'
+const model = protocol ? fixtureModel : 'SmolVLM2-2.2B-Instruct'
 const callbacks = []
+let fixture
 try {
   process.env.DHANORA_VISION_MODEL = model
   process.env.DHANORA_VISION_BASE_URL = 'http://127.0.0.1:11434/v1'
@@ -17,18 +18,9 @@ try {
   if (protocol) {
     console.log('Testing browser integration using a fixed protocol response. No model weights loaded.')
     delete process.env.DHANORA_MODEL_KEY
-    const fixture = createServer((req, res) => {
-      req.resume()
-      res.setHeader('Content-Type', 'application/json')
-      if (req.url === '/v1/models') return res.end(JSON.stringify({ data: [{ id: model }] }))
-      if (req.url === '/v1/chat/completions') return res.end(JSON.stringify({
-        choices: [{ finish_reason: 'stop', message: { content: 'PO-101' } }]
-      }))
-      res.writeHead(404).end()
-    })
-    await new Promise((resolve, reject) => fixture.on('error', reject).listen(0, '127.0.0.1', resolve))
-    callbacks.push(() => fixture.close())
-    process.env.DHANORA_VISION_BASE_URL = 'http://127.0.0.1:' + fixture.address().port + '/v1'
+    fixture = await startProtocolFixture()
+    callbacks.push(fixture.close)
+    process.env.DHANORA_VISION_BASE_URL = fixture.url
   }
   const response = await fetch(process.env.DHANORA_VISION_BASE_URL + '/models', {
     headers: process.env.DHANORA_MODEL_KEY
@@ -77,6 +69,7 @@ try {
   const budget = await (await page.request.get(origin + '/api/v1/budget')).json()
   assert.equal(budget.spentPaise, 0)
   assert.equal(budget.reservedPaise, 0)
+  fixture?.assertUsed()
   if (!protocol) {
     await page.screenshot({ path: 'vision-web.png' })
     writeFileSync('vision-web.json', JSON.stringify({ invoice, investigation, budget }, null, 2))
