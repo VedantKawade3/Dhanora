@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { startSandbox } from './test-server.mjs'
 const fixture = JSON.parse(readFileSync('fixtures/dhanora/shared/demo.json'))
 
-test('web session and Android bearer observe and review the same six uploads', { timeout: 20_000 }, async context => {
+test('web session and Android bearer observe and review the same six uploads', { timeout: 90_000 }, async context => {
   const { origin, token, send } = await startSandbox(context)
   assert.equal((await send('/api/v1/budget')).status, 401)
   const login = await send('/api/session', { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) })
@@ -62,7 +62,7 @@ test('web session and Android bearer observe and review the same six uploads', {
   assert.equal((await (await send('/api/v1/budget', { headers: web })).json()).remainingPaise, 1_750_000)
 })
 
-test('packaged OCR catches the changed payee with native document tools unavailable', {timeout:30000}, async context => {
+test('packaged OCR catches the changed payee with native document tools unavailable', { timeout: 90_000 }, async context => {
   const oldPath=process.env.PATH, runtime=process.env.DHANORA_DOCUMENT_RUNTIME
   let server
   try {
@@ -86,7 +86,7 @@ test('packaged OCR catches the changed payee with native document tools unavaila
   assert.equal(bill.sandboxPaymentId,null)
 })
 
-test('shop credentials isolate ledgers while the admin controls both cookie and Android requests', { timeout: 45_000 }, async context => {
+test('shop credentials isolate ledgers while the admin controls both cookie and Android requests', { timeout: 90_000 }, async context => {
   const { send, token, adminToken, origin } = await startSandbox(context)
   const bearer = secret => ({ Authorization: 'Bearer ' + secret })
   const owner = bearer(token)

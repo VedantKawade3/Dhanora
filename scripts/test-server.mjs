@@ -51,14 +51,21 @@ export async function startSandbox(context, { localVision = false } = {}) {
   })
   exited = new Promise((resolve) => server.once('exit', resolve))
   const send = (path, init) => fetch(origin + path, init)
-  for (let attempt = 0; ; attempt++) {
+  // Importing the OCR stack can take longer than five seconds on a cold runner.
+  // Retry refused connections only. An HTTP error is a real startup failure.
+  const ready = AbortSignal.timeout(45_000)
+  for (;;) {
+    let response
     try {
-      if (!(await send('/')).ok) throw new Error('Sandbox failed its startup check.')
-      break
+      response = await send('/', { signal: ready })
     } catch (error) {
-      if (attempt >= 50 || server.exitCode !== null) throw error
-      await setTimeout(100)
+      if (ready.aborted || server.exitCode !== null || error.cause?.code !== 'ECONNREFUSED') throw error
+      await setTimeout(150)
+      continue
     }
+    await response.body?.cancel()
+    if (!response.ok) throw new Error('Sandbox startup returned HTTP ' + response.status)
+    break
   }
   return { origin, token, adminToken, send }
 }

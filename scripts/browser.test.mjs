@@ -247,7 +247,7 @@ test('Ask Dhanora reads the same ledger on desktop and phone and supports follow
   } finally {await browser.close()}
 })
 
-test('owner switches shops and administrator manages a shop on desktop and phone', { timeout: 60000 }, async context => {
+test('owner switches shops and administrator manages a shop on desktop and phone', { timeout: 180_000 }, async context => {
   const { origin, token, adminToken } = await startSandbox(context)
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH })
   try {
@@ -357,7 +357,12 @@ test('mobile operations run an isolated simulation, update cash inputs and issue
     await page.getByLabel('Sandbox session token').fill(adminToken)
     await page.getByRole('button',{name:'Open workspace'}).click()
     await page.getByRole('link',{name:'Simulation'}).click()
-    await page.getByRole('button',{name:'Run simulation'}).click()
+    // Wait for the twelve-case replay separately from the UI render.
+    const [simulation] = await Promise.all([
+      page.waitForResponse(r => r.url() === origin + '/api/v1/demo' && r.request().method() === 'POST', { timeout: 60_000 }),
+      page.getByRole('button',{name:'Run simulation'}).click()
+    ])
+    assert.equal(simulation.status(), 200)
     await page.getByText('12 / 12').waitFor()
     await page.getByText('Approval compliance on labelled documents · 7 / 7', { exact: false }).waitFor()
     await page.getByLabel('Threats caught manually in this run').selectOption('1')
