@@ -3,6 +3,7 @@ import os
 import time
 from concurrent.futures import ThreadPoolExecutor
 from email.message import EmailMessage
+from types import SimpleNamespace
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -15,6 +16,7 @@ from api.index import app
 from backend.db import DEFAULT, DEMO, ROOT, transaction
 from backend.reader import parse
 
+AUTH_TIME = 1_800_000_029  # Last second before the next authenticator step.
 owner = "o" * 40
 admin = "a" * 40
 file = (ROOT / "docs/dhanora/shared/samples/01-grocery.pdf").read_bytes()
@@ -23,6 +25,8 @@ text = "Deshmukh Foods\nInvoice number: F-123\nInvoice date: 2026-12-07\nPurchas
 
 @pytest.fixture(autouse=True)
 def isolated(tmp_path, monkeypatch):
+    # Freeze only authentication. Scheduled jobs and signed mail keep their clocks.
+    monkeypatch.setattr("backend.access.time", SimpleNamespace(time=lambda: AUTH_TIME))
     for k, v in dict(
         DHANORA_SANDBOX_TOKEN=owner,
         DHANORA_ADMIN_TOKEN=admin,
@@ -99,7 +103,7 @@ def login(secret):
     return dict(
         login=values[0].split()[-1],
         password=values[1].split()[-1],
-        otp=pyotp.TOTP(values[2].split()[-1]).now(),
+        otp=pyotp.TOTP(values[2].split()[-1]).at(AUTH_TIME),
     )
 
 
