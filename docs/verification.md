@@ -1,6 +1,6 @@
 # Dhanora · Round 2 verification
 
-These checks used synthetic data on a local Linux host. The payment gateway is a simulator. The results apply to the listed cases only. The Android offline sample player uses prepared outcomes, so the invoice recognition results below come from the Python service.
+Results combine separate local runs and targeted reruns. These checks used synthetic data on a local Linux host. The payment gateway is a simulator. The results apply to the listed cases only. The Android offline sample player uses prepared outcomes, so the invoice recognition results below come from the Python service.
 
 ## Results and reproduction
 
@@ -8,7 +8,7 @@ From the web repository, use the [setup instructions](../README.md) and activate
 
 | Check | Result | How to repeat |
 | --- | --- | --- |
-| Python suite | 45 passed | `npm test` |
+| Python suite | 46 passed | `npm test` |
 | Static web build | Passed | `npm run build` |
 | Desktop and phone-sized Chromium | 9 passed | `npm run test:browser` |
 | HTTP integration | 3 passed | `npm run test:http` |
@@ -17,7 +17,7 @@ From the web repository, use the [setup instructions](../README.md) and activate
 | Local vision protocol | Passed with a fixed response | `npm run test:vision` |
 | Generated text regression | 504 expected decisions, including 189 of 189 injected threats stopped | `npm run benchmark` |
 
-Run the full web gate with `npm run verify`. For the PostgreSQL gate, run `npm run test:postgres` with TEST_DATABASE_URL set to a disposable loopback PostgreSQL administrator database. This replays the Python and HTTP suites. Database integration tests create and drop isolated databases. A run using local PostgreSQL 16.2 passed all 45 Python tests and 3 HTTP tests. The simulation, vision fixtures and migration-specific tests may use SQLite.
+Run the full web gate with `npm run verify`. For the PostgreSQL gate, run `npm run test:postgres` with TEST_DATABASE_URL set to a disposable loopback PostgreSQL administrator database. This replays the Python and HTTP suites. Database integration tests create and drop isolated databases. On local PostgreSQL 16.2, all 46 Python tests and 3 HTTP checks passed across separate runs. The upgrade tests include two concurrent retries against an unmapped historical payment and verify isolation from another shop. The simulation, vision fixtures and migration-specific tests may use SQLite.
 
 ## Evidence the judges can inspect
 
@@ -31,9 +31,11 @@ Elapsed times and synthetic receipt IDs change between runs. A manually entered 
 
 ## Android
 
-See the [Android test guide](https://github.com/VedantKawade3/DhanoraAndroid#verify-against-the-web-backend). Both debug and release builds compiled. Ten selected JVM tests passed, including an HTTPS connected client run against a temporary Python backend and checks for both payment regressions. The local run used cached Android framework jars and a temporary non-graphics configuration because Maven denied access to the native Robolectric runtime. Android lint reported 0 errors and 40 warnings. Four additional Compose checks passed with the legacy Robolectric renderer in a temporary source copy. They covered local bill submission through receipt, branch creation and switching, a connected assistant question and all-scenario simulation. The repository retains the native graphics test settings.
+See the [Android test guide](https://github.com/VedantKawade3/DhanoraAndroid#verify-against-the-web-backend). Both debug and release builds compiled. The connected JVM suite passed the ten domain and network tests and four Compose owner flows. These cover sample submission through receipt, branch switching, an assistant question and simulation. The separate Android image protocol run verified the printed order reference, approval hold and zero funds spent or reserved over HTTPS. It used a fixed response. A template arithmetic test is excluded from these counts.
 
-An API 28 emulator passed the separate device ledger test, including file replay, persistence, changed-account protection and balance. The emulator became unresponsive during the on-screen receipt test. The full native graphics suite, launch of the separately signed release on a physical phone and live model inference still require verification.
+From the sibling Android checkout, run `bash scripts/verify-round2.sh` for both repositories. This local run used cached Android framework jars with legacy graphics because the native library could not be downloaded. Use `--portable` for that profile. It omits the logo pixel test. GitHub's normal Android workflow keeps native rendering. The manual device option runs the instrumented checks on a disposable API 35 emulator.
+
+An API 28 emulator passed the separate device ledger test, including file replay, persistence, changed-account protection and balance. The original emulator became unresponsive during the on-screen receipt test. A fresh software-only emulator timed out during boot before the APKs could be installed. The Compose receipt test passed under Robolectric. Android lint reported 0 errors and 40 warnings. The full native graphics suite, launch of the separately signed release on a physical phone and live model inference still require verification.
 
 ## Hands-on checks before sharing
 
