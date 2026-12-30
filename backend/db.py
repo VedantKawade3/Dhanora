@@ -16,7 +16,7 @@ from fastapi import HTTPException
 from psycopg.rows import dict_row
 
 ROOT = Path(__file__).resolve().parents[1]
-DEMO = json.loads((ROOT / "docs/dhanora/shared/demo.json").read_text())
+DEMO = json.loads((ROOT / "fixtures/dhanora/shared/demo.json").read_text())
 DEFAULT = DEMO["merchant"]["id"]
 BASE = "business-main"
 SCHEMA = """

@@ -5,7 +5,7 @@ import test from 'node:test'
 import { startSandbox } from './test-server.mjs'
 
 const pdf = name => new Blob(
-  [readFileSync('docs/dhanora/shared/samples/' + name + '.pdf')],
+  [readFileSync('fixtures/dhanora/shared/samples/' + name + '.pdf')],
   { type: 'application/pdf' }
 )
 const grocery = pdf('01-grocery')

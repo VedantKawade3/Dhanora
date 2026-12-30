@@ -7,7 +7,7 @@
   "functions": {
     "api/index.py": {
       "maxDuration": 60,
-      "includeFiles": "{backend/**,docs/dhanora/shared/demo.json,docs/dhanora/evaluation/**}",
+      "includeFiles": "{backend/**,fixtures/dhanora/shared/demo.json,fixtures/dhanora/evaluation/**}",
       "excludeFiles": "{node_modules/**,.next/**,out/**,tests/**,.venv/**,scripts/**,public/**}"
     }
   },

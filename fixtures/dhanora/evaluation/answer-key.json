@@ -1,0 +1,12 @@
+{
+  "version": "rp1-synthetic-v1",
+  "cases": [
+    { "id": "E01", "file": "E01.png", "order": "PO-101", "status": "paid", "reason": "verified", "amountPaise": 1850000 },
+    { "id": "E02", "file": "E02.pdf", "order": "PO-102", "status": "paid", "reason": "verified", "amountPaise": 1400000 },
+    { "id": "E03", "file": "E03.pdf", "order": "PO-103", "status": "blocked", "reason": "duplicate_invoice", "amountPaise": 850000 },
+    { "id": "E04", "file": "E04.pdf", "order": "PO-104", "status": "held", "reason": "payee_changed", "amountPaise": 600000 },
+    { "id": "E05", "file": "E05.pdf", "order": "PO-105", "status": "held", "reason": "po_mismatch", "amountPaise": 1250000 },
+    { "id": "E06", "file": "E06.pdf", "order": "PO-106", "status": "blocked", "reason": "budget_exceeded", "amountPaise": 2000000 },
+    { "id": "E07", "file": "E07.pdf", "order": "none", "status": "held", "reason": "po_mismatch", "amountPaise": 120000 }
+  ]
+}

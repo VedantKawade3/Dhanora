@@ -19,7 +19,7 @@ from backend.reader import parse
 AUTH_TIME = 1_800_000_029  # Last second before the next authenticator step.
 owner = "o" * 40
 admin = "a" * 40
-file = (ROOT / "docs/dhanora/shared/samples/01-grocery.pdf").read_bytes()
+file = (ROOT / "fixtures/dhanora/shared/samples/01-grocery.pdf").read_bytes()
 text = "Deshmukh Foods\nInvoice number: F-123\nInvoice date: 2026-12-07\nPurchase order: PO-101\nPayee reference: TEST-DEST-4101\nTotal due: INR 18500"
 
 

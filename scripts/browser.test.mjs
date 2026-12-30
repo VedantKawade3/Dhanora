@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { chromium } from 'playwright-core'
 import { startSandbox } from './test-server.mjs'
 
-const documents = 'docs/dhanora/evaluation/documents/'
+const documents = 'fixtures/dhanora/evaluation/documents/'
 
 for (const [layout, width, uploadLabel] of [['desktop', 1440, 'Upload bill'], ['phone', 393, 'Add bill']]) {
   test(layout + ' owner pays a matched bill and rejects a changed account', async context => {
@@ -90,7 +90,7 @@ test('owner answers the investigation on the same bill and sees the new decision
 
     // A different invoice number cannot spend the same purchase order again.
     await page.getByRole('button', { name: 'Add bill', exact: true }).click()
-    await page.locator('input[type=file]').setInputFiles('docs/dhanora/shared/samples/01-grocery.pdf')
+    await page.locator('input[type=file]').setInputFiles('fixtures/dhanora/shared/samples/01-grocery.pdf')
     await page.getByRole('button', { name: 'Submit bill' }).click()
     const balance = sheet.getByRole('region', { name: 'Order balance' })
     await balance.getByText('Order balance · ₹0').waitFor()
@@ -109,7 +109,7 @@ test('the overview previews held bills on desktop and opens them on demand on a 
     await page.getByLabel('Sandbox session token').fill(token)
     await page.getByRole('button', { name: 'Open workspace' }).click()
     await page.getByRole('button', { name: 'Upload bill' }).click()
-    await page.locator('input[type=file]').setInputFiles('docs/dhanora/shared/samples/05-amount-difference.pdf')
+    await page.locator('input[type=file]').setInputFiles('fixtures/dhanora/shared/samples/05-amount-difference.pdf')
     await page.getByRole('button', { name: 'Submit bill' }).click()
     const receipt = page.getByRole('dialog', { name: 'Sahyog Wholesale' })
     await receipt.waitFor()
@@ -226,7 +226,7 @@ test('Ask Dhanora reads the same ledger on desktop and phone and supports follow
     await page.getByRole('button',{name:/Ask Dhanora/}).waitFor()
     const upload=await page.request.post(origin+'/api/v1/invoices',{
       headers:{Authorization:'Bearer '+token,'Idempotency-Key':'changed-payee-chat'},
-      multipart:{file:{name:'test.pdf',mimeType:'application/pdf',buffer:readFileSync('docs/dhanora/shared/samples/04-changed-payee.pdf')}}
+      multipart:{file:{name:'test.pdf',mimeType:'application/pdf',buffer:readFileSync('fixtures/dhanora/shared/samples/04-changed-payee.pdf')}}
     })
     assert.equal(upload.status(),202)
     for(const width of [1440,390]){
@@ -303,7 +303,7 @@ test('owner switches shops and administrator manages a shop on desktop and phone
     await page.getByText('Call the owner before the evening delivery.').waitFor()
     await checkSize('shop-phone')
     await click('Add bill')
-    await page.locator('input[type=file]').setInputFiles('docs/dhanora/shared/samples/01-grocery.pdf')
+    await page.locator('input[type=file]').setInputFiles('fixtures/dhanora/shared/samples/01-grocery.pdf')
     await click('Submit bill')
     await page.getByRole('button', { name: 'Approve payment' }).waitFor()
     await page.goto(origin + '/admin')
@@ -374,7 +374,7 @@ test('mobile operations run an isolated simulation, update cash inputs and issue
     await click('Inbox')
     await page.locator('summary').filter({hasText:'Queue document'}).click()
     await page.getByLabel('Sender email',{exact:true}).first().fill('shop@example.org')
-    await page.locator('input[type=file]').setInputFiles('docs/dhanora/shared/samples/01-grocery.pdf')
+    await page.locator('input[type=file]').setInputFiles('fixtures/dhanora/shared/samples/01-grocery.pdf')
     await page.context().setOffline(true)
     await click('Queue file')
     await page.getByText(/Offline. Saved/).waitFor()
@@ -422,7 +422,7 @@ test('cash reserve warning includes tomorrow’s commitment and protects the cur
     await page.getByLabel('Sandbox session token').fill(token)
     await page.getByRole('button', { name: 'Open workspace' }).click()
     await page.getByRole('button', { name: 'Upload bill', exact: true }).click()
-    await page.locator('input[type=file]').setInputFiles('docs/dhanora/shared/samples/01-grocery.pdf')
+    await page.locator('input[type=file]').setInputFiles('fixtures/dhanora/shared/samples/01-grocery.pdf')
     await page.getByRole('button', { name: 'Submit bill' }).click()
     const sheet = page.getByRole('dialog', { name: 'Deshmukh Foods' })
     const warning = sheet.getByRole('region', { name: 'Cash reserve warning' })

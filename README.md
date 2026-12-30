@@ -4,7 +4,7 @@
 
 A shop receives a ₹6,000 bill from a known supplier. The invoice ends in **9999**. The saved destination ends in **4104**. Dhanora shows both references, holds the bill and records what the owner decides. Routine bills can settle automatically within the owner's mandate. All receipts are simulated. Use only synthetic data.
 
-[Project details](docs/round-2.md) · [Android app](https://github.com/VedantKawade3/DhanoraAndroid) · [Download sample week](docs/dhanora/shared/sample-week.zip) · [Independent review packet](docs/dhanora/evaluation/reviewer-pack.zip) · [Test results](docs/verification.md) · [Payment rules and migration](docs/payment-safety.md)
+[Project details](docs/round-2.md) · [Android app](https://github.com/VedantKawade3/DhanoraAndroid) · [Download sample week](fixtures/dhanora/shared/sample-week.zip) · [Independent review packet](fixtures/dhanora/evaluation/reviewer-pack.zip) · [Test results](docs/verification.md) · [Payment rules and migration](docs/payment-safety.md)
 
 ## Run a disposable shop
 
@@ -24,7 +24,7 @@ Open **http://127.0.0.1:8000**. Enter the temporary owner token printed in the t
 ## Review the prototype in five minutes
 
 1. Select **Simulation** and run all 12 scenarios. Open a result to inspect evidence, failed checks and receipt status. This uses a separate in-memory ledger.
-2. Back in the workspace, use **Upload bill** (on mobile, **Add bill**). Submit the six numbered [sample PDFs](docs/dhanora/shared/samples/) in order. To exercise OCR, substitute [the tilted photo](scripts/fixtures/shinde-tilted.jpg) for PDF 04. Avoid submitting both formats as separate bills.
+2. Back in the workspace, use **Upload bill** (on mobile, **Add bill**). Submit the six numbered [sample PDFs](fixtures/dhanora/shared/samples/) in order. To exercise OCR, substitute [the tilted photo](scripts/fixtures/shinde-tilted.jpg) for PDF 04. Avoid submitting both formats as separate bills.
 3. Open Shinde Packaging. Compare the two destinations, inspect the agent checks and reject the change with a note after independently checking the saved contact. Verify the note in the audit log.
 4. Ask **What’s left?** in Ask Dhanora. The expected balance is **₹17,500** after ₹32,500 in sandbox payments. Open Operations → Payment log and export the CSV.
 5. For a separate investigation, restart the disposable shop and submit [the unfamiliar reference](scripts/fixtures/alternate-order.pdf). With vision disabled, answer the order question using the printed PO-101. An owner must still review a clarified payment.
@@ -38,7 +38,7 @@ Open **http://127.0.0.1:8000**. Enter the temporary owner token printed in the t
 | 05 Amount difference · ₹12,000 | Held | Invoice and order totals differ |
 | 06 Budget · ₹20,000 | Blocked | Exceeds the remaining ₹17,500 |
 
-These six files exercise the shop workspace. The separate [seven-document evaluation](docs/dhanora/evaluation/) adds a missing reference and supports a blind manual comparison. Give reviewers only the independent packet above.
+These six files exercise the shop workspace. The separate [seven-document evaluation](fixtures/dhanora/evaluation/) adds a missing reference and supports a blind manual comparison. Give reviewers only the independent packet above.
 
 ## What the owner sees
 
@@ -94,7 +94,7 @@ The web UI is a static Next.js export. Both the browser and the native Android a
 
 Use Hobby for a personal, non-commercial demonstration and check the current plan terms and quotas before launch. A paid business, a public production service or processing real invoices needs a separate hosting, privacy and security review.
 
-1. Import the **web** repository at its root. Use **Other** as the framework preset, Node 24 for the frontend build, `npm ci` for installation, `npm run build` for build and `out` for the output. Keep `api`, `backend`, `docs/dhanora`, `requirements.txt`, `.python-version` and `vercel.json` in the deployment. Uploading only the out folder omits the API. Remove old Next.js runtime overrides. Keep Android in its own repository.
+1. Import the **web** repository at its root. Use **Other** as the framework preset, Node 24 for the frontend build, `npm ci` for installation, `npm run build` for build and `out` for the output. Keep `api`, `backend`, `fixtures/dhanora`, `requirements.txt`, `.python-version` and `vercel.json` in the deployment. Uploading only the out folder omits the API. Remove old Next.js runtime overrides. Keep Android in its own repository.
 2. Create a dedicated PostgreSQL database or development branch in Neon or Supabase. Copy the pooled connection URI, including the database name. Use the provider's password encoding. Pick a region close to the function. The server enforces TLS hostname verification for remote databases. For a private CA configure a trusted certificate with PGSSLROOTCERT. Keep the dhanora schema outside public Data API exposure.
 3. Back up an existing database before switching versions. With the Python environment installed and DATABASE_URL set in a private local shell, run `python -m backend.db` once as schema owner. This creates missing tables without clearing previous payments. With separate credentials, grant the runtime role schema usage and SELECT, INSERT, UPDATE and DELETE on the private tables. First access can initialize an empty database if its role can create the schema and tables. Stop older writers before switching. Avoid sharing a production database or secrets with pull request previews.
 4. Add the server variables below in Vercel project settings. Generate each secret separately with `python -c "import secrets; print(secrets.token_hex(32))"`. Never use a NEXT_PUBLIC_ variable for secrets. Rotate older demo credentials before sharing the URL.

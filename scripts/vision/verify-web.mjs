@@ -28,7 +28,7 @@ try {
     signal: AbortSignal.timeout(5000),
     redirect: 'error'
   }).catch(error => {
-    throw new Error('Start the loopback llama-server with the model and projector (see scripts/vision/README.md).', { cause: error })
+    throw new Error('Start the loopback llama-server with the model and projector (see the root README).', { cause: error })
   })
   assert.ok(response.ok, 'Local model discovery returned HTTP ' + response.status)
   const models = (await response.json()).data

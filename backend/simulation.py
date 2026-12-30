@@ -9,7 +9,7 @@ from .evaluation import THREATS, read_review, score
 from .ledger import budget, ingest, save, settle
 from .reader import extract
 
-folder = ROOT / "docs/dhanora/evaluation"
+folder = ROOT / "fixtures/dhanora/evaluation"
 LABELS = json.loads((folder / "answer-key.json").read_text())
 CASES = LABELS["cases"]
 EXTRA = {

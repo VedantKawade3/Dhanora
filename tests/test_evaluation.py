@@ -17,7 +17,6 @@ from backend.simulation import CASES, folder, main
 def test_review_packet_is_blind_and_current():
     with ZipFile(folder / "reviewer-pack.zip") as packet:
         assert set(packet.namelist()) == {
-            "reviewer-instructions.md",
             "manual-review.csv",
             "shop-records.txt",
             *("documents/" + case["file"] for case in CASES),

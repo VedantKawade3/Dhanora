@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { startSandbox } from './test-server.mjs'
-const fixture = JSON.parse(readFileSync('docs/dhanora/shared/demo.json'))
+const fixture = JSON.parse(readFileSync('fixtures/dhanora/shared/demo.json'))
 
 test('web session and Android bearer observe and review the same six uploads', { timeout: 90_000 }, async context => {
   const { origin, token, send } = await startSandbox(context)
@@ -19,7 +19,7 @@ test('web session and Android bearer observe and review the same six uploads', {
   const invoices = []
   for (const [i, item] of fixture.replayCases.entries()) {
     const source = item.files[0]
-    const bytes = readFileSync(join('docs/dhanora/shared', source.path))
+    const bytes = readFileSync(join('fixtures/dhanora/shared', source.path))
     const form = new FormData()
     form.set('file', new Blob([bytes], { type: source.mediaType }), 'upload.pdf')
     const key = randomUUID()
@@ -102,7 +102,7 @@ test('shop credentials isolate ledgers while the admin controls both cookie and 
   }
   const upload = async (headers, expected = 202) => {
     const form = new FormData()
-    form.set('file', new Blob([readFileSync(join('docs/dhanora/shared', fixture.replayCases[0].files[0].path))],
+    form.set('file', new Blob([readFileSync(join('fixtures/dhanora/shared', fixture.replayCases[0].files[0].path))],
       { type: 'application/pdf' }), 'order.pdf')
     const result = await send('/api/v1/invoices', { method: 'POST', body: form,
       headers: { ...headers, 'Idempotency-Key': 'same-upload-key' } })

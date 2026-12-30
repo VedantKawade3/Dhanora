@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 
 test('seven labelled documents produce the expected amounts, order decisions and sandbox receipts', () => {
-  const { cases } = JSON.parse(readFileSync('docs/dhanora/evaluation/answer-key.json', 'utf8'))
+  const { cases } = JSON.parse(readFileSync('fixtures/dhanora/evaluation/answer-key.json', 'utf8'))
   const run = JSON.parse(execFileSync(process.env.PYTHON || 'python', ['-m','backend.simulation'], {
     env: { ...process.env, DHANORA_VISION_MODEL: '', DHANORA_EXTERNAL_INFERENCE: '0' }, encoding: 'utf8'
   }))
