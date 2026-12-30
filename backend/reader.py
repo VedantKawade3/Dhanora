@@ -1,6 +1,7 @@
 """Local invoice reader. Pixel-based routing and optional evidence-grounded VLM."""
 
 import base64
+import hashlib
 import io
 import json
 import math
@@ -8,6 +9,7 @@ import os
 import re
 import statistics
 import threading
+import time
 import unicodedata
 from datetime import date
 from decimal import Decimal
@@ -179,12 +181,13 @@ def render(data, mime):
         require(False, "Unable to open document.", 422)
 
 
-def complete(model, messages):
+def complete(model, messages, *, vision_trace=None):
     endpoint = os.getenv("DHANORA_VISION_BASE_URL", "http://127.0.0.1:11434/v1").rstrip(
         "/"
     )
+    local = urlsplit(endpoint).hostname in ("localhost", "127.0.0.1", "::1")
     require(
-        urlsplit(endpoint).hostname in ("localhost", "127.0.0.1", "::1")
+        local
         or (
             endpoint.startswith("https://")
             and os.getenv("DHANORA_EXTERNAL_INFERENCE") == "1"
@@ -193,20 +196,31 @@ def complete(model, messages):
         503,
     )
     key = os.getenv("DHANORA_MODEL_KEY")
+    # A cold CPU image encoder can take longer than the chat timeout. Keep
+    # this below the clients' upload deadline and preserve hosted timeouts.
+    local_image = local and vision_trace is not None and not os.getenv("VERCEL")
     res = httpx.post(
         endpoint + "/chat/completions",
         json=dict(model=model, temperature=0, max_tokens=40, messages=messages),
         headers={"Authorization": "Bearer " + key} if key else {},
-        timeout=24,
+        timeout=httpx.Timeout(24, read=90, connect=5) if local_image else 24,
         trust_env=False,
     )
     res.raise_for_status()
-    choice = res.json()["choices"][0]
+    result = res.json()
+    choice = result["choices"][0]
     if choice["finish_reason"] != "stop":
         return ""
     content = choice["message"]["content"]
     if not isinstance(content, str):
         raise ValueError("Unexpected model response format.")
+    # Never persist the raw generation. Some compatible servers omit usage.
+    usage = result.get("usage")
+    if vision_trace is not None and isinstance(usage, dict):
+        for key, field in [("prompt_tokens", "promptTokens"), ("completion_tokens", "generatedTokens")]:
+            count = usage.get(key)
+            if type(count) is int and 0 < count < 10_000_000:
+                vision_trace[field] = count
     return content.strip()
 
 
@@ -244,12 +258,20 @@ def vision(img, fields, info):
             text="What is the purchase order reference? Answer with only the reference.",
         ),
     ]
+    trace = {"imageSha256": hashlib.sha256(buf.getvalue()).hexdigest()}
+    started = time.monotonic()
     try:
-        value = complete(model, [dict(role="user", content=content)])
+        value = complete(model, [dict(role="user", content=content)], vision_trace=trace)
+    except httpx.TimeoutException:
+        info.update(visionOutcome="unavailable", visionReason="timeout")
+        info["steps"].append("Vision timed out. Owner input required.")
+        return
     except Exception:
         info.update(visionOutcome="unavailable", visionReason="model_failure")
         info["steps"].append("Vision unavailable. Owner input required.")
         return
+    trace["elapsedMs"] = round((time.monotonic() - started) * 1000)
+    info["visionTrace"] = trace
     # A proposal cannot choose between competing references. Count candidate
     # lines before comparing the proposed value, and exclude non-order fields
     # such as "Customer account" or "Buyer address".
@@ -258,6 +280,12 @@ def vision(img, fields, info):
         for p in fields["printed"]
         if ORDER_REFERENCE_LABEL.fullmatch(p["label"])
     ]
+    # SmolVLM can end a reference with a sentence stop. Only accept
+    # that exact rendering of a single independently read numeric PO.
+    if (len(lines) == 1 and re.fullmatch(r"PO-[0-9]{1,16}", lines[0]["value"])
+            and value == lines[0]["value"] + "."):
+        value = lines[0]["value"]
+        trace["trailingPeriod"] = True
     if len(lines) == 1 and lines[0]["value"] == value:
         info.update(visionOutcome="matched", visionReason="confirmed")
         fields.update(purchaseOrderId=value, modelAssisted=True)

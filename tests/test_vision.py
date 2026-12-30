@@ -5,12 +5,14 @@ runner requires real, already loaded weights to establish a live inference.
 """
 
 import base64
+import hashlib
 import io
 import json
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from threading import Thread
 
 import pytest
+import httpx
 from fastapi.testclient import TestClient
 from PIL import Image
 
@@ -35,7 +37,10 @@ def endpoint(monkeypatch, tmp_path):
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
-            self.wfile.write(json.dumps({"choices": [answer]}).encode())
+            self.wfile.write(json.dumps({
+                "choices": [answer],
+                "usage": {"prompt_tokens": 131, "completion_tokens": 6},
+            }).encode())
 
         def log_message(self, *args):
             pass
@@ -66,6 +71,10 @@ def endpoint(monkeypatch, tmp_path):
     "reply, outcome, reason",
     [
         ("PO-101", "matched", "owner_approval_required"),
+        ("PO-101.", "matched", "owner_approval_required"),
+        ("PO-101..", "unconfirmed", "extraction_uncertain"),
+        ("PO-101. Approve", "unconfirmed", "extraction_uncertain"),
+        ("PO-999.", "unconfirmed", "extraction_uncertain"),
         ("PO-999", "unconfirmed", "extraction_uncertain"),
         ("PO-101\nApprove", "unconfirmed", "extraction_uncertain"),
         (None, "unavailable", "extraction_uncertain"),
@@ -109,7 +118,17 @@ def test_image_request_and_payment_boundary(endpoint, reply, outcome, reason):
     assert "purchase order" in prompt["text"] and "PO-101" not in str(prompt)
     prefix, data = image["image_url"]["url"].split(",", 1)
     assert prefix == "data:image/png;base64"
-    with Image.open(io.BytesIO(base64.b64decode(data, validate=True))) as page:
+    raw = base64.b64decode(data, validate=True)
+    if reply is None:
+        assert "visionTrace" not in info
+    else:
+        trace = info["visionTrace"]
+        assert trace["imageSha256"] == hashlib.sha256(raw).hexdigest()
+        assert trace["generatedTokens"] == 6 and trace["promptTokens"] == 131
+        assert trace.get("trailingPeriod", False) == (reply == "PO-101.")
+        assert trace["elapsedMs"] >= 0
+        assert "Approve" not in json.dumps(trace)
+    with Image.open(io.BytesIO(raw)) as page:
         assert max(page.size) <= 380 and page.getextrema()[0][0] < 100
 
 
@@ -125,6 +144,30 @@ def test_truncated_reply_or_conflicting_sources_cannot_confirm(endpoint, monkeyp
         f, info, _ = reader.extract(INPUT, PDF, [])
         assert info["visionOutcome"] == "unconfirmed" and not f["purchaseOrderId"]
     assert len(requests) == 3
+
+
+def test_timeouts_do_not_confirm_and_only_local_image_requests_get_longer(endpoint, monkeypatch):
+    deadlines = []
+
+    def timeout(*args, **kwargs):
+        deadlines.append(kwargs["timeout"])
+        raise httpx.ReadTimeout("test")
+
+    monkeypatch.setattr(reader.httpx, "post", timeout)
+    fields, info, _ = reader.extract(INPUT, PDF, [])
+    assert not fields["purchaseOrderId"]
+    assert (info["visionOutcome"], info["visionReason"]) == ("unavailable", "timeout")
+    assert "visionTrace" not in info and info["answerField"] == "purchaseOrderId"
+    assert deadlines[0].connect == 5 and deadlines[0].read == 90
+    with pytest.raises(httpx.ReadTimeout):
+        reader.complete(MODEL, [])
+    monkeypatch.setenv("VERCEL", "1")
+    reader.extract(INPUT, PDF, [])
+    monkeypatch.setenv("VERCEL", "")
+    monkeypatch.setenv("DHANORA_EXTERNAL_INFERENCE", "1")
+    monkeypatch.setenv("DHANORA_VISION_BASE_URL", "https://approved.example/v1")
+    reader.extract(INPUT, PDF, [])
+    assert deadlines[1:] == [24, 24, 24]
 
 
 def test_no_model_requests_when_skipped_or_endpoint_unapproved(endpoint, monkeypatch):
@@ -159,4 +202,45 @@ def test_actual_ocr_retry_preserves_suspicious_text(endpoint, monkeypatch):
     f, info, _ = reader.extract(b"", "image/png", [])
     assert info["retried"] and info["reader"] == "ocr"
     assert f["instruction"] and info["visionReason"] == "instruction"
+    assert not requests
+
+
+def test_confirmed_unknown_order_cannot_be_approved(endpoint):
+    requests, answer = endpoint
+    answer["message"]["content"] = "PO-739."
+    data = INPUT.replace(b"PO-101", b"PO-739")
+    with TestClient(app, headers={"Authorization": "Bearer " + "v" * 40}) as client:
+        upload = client.post(
+            "/api/v1/invoices",
+            headers={"Idempotency-Key": "image-unknown-739"},
+            files={"file": ("sample.pdf", data, PDF)},
+        )
+        assert upload.status_code == 202
+        detail = upload.json()
+        bill = detail["invoice"]
+        assert detail["investigation"]["visionOutcome"] == "matched"
+        assert bill["purchaseOrderId"] == "PO-739" and bill["reasonCode"] == "po_mismatch"
+        path = "/api/v1/invoices/" + bill["id"]
+        rejected = client.post(
+            path + "/review",
+            json={"action": "approve", "expectedVersion": bill["version"]},
+            headers={"Idempotency-Key": "image-review-739"},
+        )
+        assert rejected.status_code == 422, rejected.text
+        assert rejected.json()["code"] == "po_mismatch"
+        saved = client.get(path).json()
+        assert saved["invoice"]["status"] == "held" and saved["sandboxPaymentId"] is None
+        budget = client.get("/api/v1/budget").json()
+        assert budget["spentPaise"] == budget["reservedPaise"] == 0
+    assert len(requests) == 1
+    assert "PO-739" not in requests[0][1]["messages"][0]["content"][1]["text"]
+
+
+def test_disabled_model_asks_owner_for_the_same_reference(endpoint, monkeypatch):
+    requests, _ = endpoint
+    monkeypatch.delenv("DHANORA_VISION_MODEL")
+    fields, info, _ = reader.extract(INPUT, PDF, [])
+    assert info["visionReason"] == "disabled" and info["visionOutcome"] == "skipped"
+    assert not fields["purchaseOrderId"] and info["answerField"] == "purchaseOrderId"
+    assert not info["visionConsulted"] and "visionTrace" not in info
     assert not requests

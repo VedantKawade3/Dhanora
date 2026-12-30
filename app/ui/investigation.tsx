@@ -23,10 +23,15 @@ const skipReasons: Record<string, [string, string]> = {
   order_present: ['Order reference already read', 'आदेश क्रमांक आधीच वाचला'],
   conflicts: ['Conflicting fields', 'विसंगत माहिती'],
   disabled: ['Model disabled', 'मॉडेल बंद आहे'],
+  timeout: ['The model took too long. Check the bill manually.', 'मॉडेलने वेळेत उत्तर दिले नाही. बिल स्वतः तपासा.'],
   typed: ['Typed bill', 'टाइप केलेले बिल']
 }
 
-function VisionStep({ info, mr }: { info: NonNullable<Detail['investigation']>; mr: boolean }) {
+function VisionStep({ info, mr, mismatch }: {
+  info: NonNullable<Detail['investigation']>
+  mr: boolean
+  mismatch: boolean
+}) {
   // Older invoices have no outcome. Only a stored quote from the model path proves a match.
   const quote = info.evidence.find(item => item.field === 'purchase order reference')?.quote
   const state = info.visionOutcome ?? (info.visionConsulted && quote ? 'matched' : undefined)
@@ -39,14 +44,24 @@ function VisionStep({ info, mr }: { info: NonNullable<Detail['investigation']>; 
         ? mr ? 'व्हिजनने क्रमांकाची पुष्टी केली नाही' : 'Vision attempted · no confirmed reference'
         : mr ? 'व्हिजन मॉडेल वापरले नाही' : 'Vision skipped'
   const reason = info.visionReason && skipReasons[info.visionReason]?.[mr ? 1 : 0]
+  const elapsed = info.visionTrace?.elapsedMs
   return (
     <li>
       <Sparkles aria-hidden="true" />
       <div>
         <strong>{title}</strong>
         {reason && <small>{reason}</small>}
-        {info.visionConsulted && info.model && <small>{info.model}</small>}
+        {info.visionConsulted && info.model && <small>
+          <span>{info.model}</span>
+          {elapsed != null && info.visionTrace?.generatedTokens && (
+            <span> · {mr ? 'प्रतिसाद' : 'Response'} {(elapsed / 1000).toFixed(1)} {mr ? 'से.' : 's'}</span>
+          )}
+        </small>}
         {state === 'matched' && quote && <q>{quote}</q>}
+        {state === 'matched' && quote && mismatch && (
+          <small>{mr ? 'दुकानातील आदेशाशी तपशील जुळले नाहीत, त्यामुळे मंजुरी देता येत नाही.' :
+            'Order checks failed, so approval is unavailable.'}</small>
+        )}
       </div>
     </li>
   )
@@ -99,7 +114,7 @@ export function Investigation({ detail, lang }: Props) {
           {mr ? 'कोन तपासून बिल पुन्हा वाचले' : 'Retried OCR with page alignment'}
           {!!info?.rotation && ' · ' + info.rotation + '°'}
         </strong></li>}
-        {info && <VisionStep info={info} mr={mr} />}
+        {info && <VisionStep info={info} mr={mr} mismatch={detail.invoice.reasonCode === 'po_mismatch'} />}
         {info?.memory && <li><BookOpen aria-hidden="true" /><div>
           <strong>{mr ? 'या पुरवठादाराच्या मागील बिलातील लेबल वापरले' : 'Reused an approved supplier label'}</strong>
           <small>{info.memory.label}</small>

@@ -15,7 +15,7 @@
     "test": "python -m pytest tests",
     "test:browser": "node --test scripts/browser.test.mjs",
     "test:load": "node --test scripts/load.test.mjs",
-    "test:vision": "node scripts/vision/verify-web.mjs --protocol",
+    "test:vision": "node scripts/vision/verify-web.mjs --protocol --owner-review",
     "test:http": "node --test scripts/http.test.mjs",
     "test:evaluation": "node --test scripts/evaluation.test.mjs",
     "evaluate": "python -m backend.simulation",

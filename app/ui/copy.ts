@@ -37,6 +37,7 @@ export type Detail = {
     model?: string
     visionOutcome?: 'matched' | 'unavailable' | 'unconfirmed' | 'skipped'
     visionReason?: string
+    visionTrace?: { elapsedMs: number; generatedTokens?: number }
     question: string | null
     questionMr?: string | null
     answerField: string | null
