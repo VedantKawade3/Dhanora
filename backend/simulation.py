@@ -36,7 +36,8 @@ def demo(body):
     expected_threats = {}
 
     def run(p, case, data, mime, defer=False):
-        read = extract(data, mime, p["trustedSeed"]["suppliers"])
+        # Reuse only document reads from public synthetic inputs, never the ledger.
+        read = extract(data, mime, p["trustedSeed"]["suppliers"], shop=("simulation",))
         d = ingest(db, p, "simulation", data, mime, read, defer)
         inv = d["invoice"]
         reserved = inv["status"] == "processing"

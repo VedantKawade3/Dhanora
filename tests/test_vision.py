@@ -244,3 +244,15 @@ def test_disabled_model_asks_owner_for_the_same_reference(endpoint, monkeypatch)
     assert not fields["purchaseOrderId"] and info["answerField"] == "purchaseOrderId"
     assert not info["visionConsulted"] and "visionTrace" not in info
     assert not requests
+
+
+def test_cached_read_does_not_reuse_generation_or_trust_an_old_proposal(endpoint):
+    requests, answer = endpoint
+    args = dict(shop="vision-test", attempt="retry")
+    first, info, _ = reader.extract(INPUT, PDF, [], **args)
+    assert first["modelAssisted"] and info["visionOutcome"] == "matched"
+    answer["message"]["content"] = "PO-999"
+    second, info, _ = reader.extract(INPUT, PDF, [], **args)
+    assert len(requests) == 2
+    assert info["visionOutcome"] == "unconfirmed"
+    assert not second.get("modelAssisted") and not second["purchaseOrderId"]

@@ -147,7 +147,10 @@ def run_jobs(shops):
             meta = json.loads(job["meta"])
             try:
                 data = bytes(job["source"])
-                read = extract(data, job["mime"], p["trustedSeed"]["suppliers"])
+                read = extract(
+                    data, job["mime"], p["trustedSeed"]["suppliers"],
+                    shop=shop, attempt=("job", job["id"]),
+                )
                 with transaction(shop) as db:
                     fresh = db.profile(shop)
                     if (

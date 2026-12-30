@@ -255,22 +255,34 @@ export default function Desk({ initial }: { initial: string }) {
   }, [refresh, failure])
   useEffect(() => {
     if (!session || !live || tab !== 'Activity') return
-    const timer = setInterval(() => {
-      if (document.hidden) return
-      api<{ items: Item[] }>(base + 'activity', { headers: { 'X-Dhanora-Shop': session.id } })
-        .then((r) =>
-          update(
-            (old) =>
-              old && {
-                ...old,
-                sections: old.sections.map((x) => (x.title === 'Activity' ? { ...x, rows: r.items } : x))
-              }
-          )
-        )
-        .catch(failure)
+    const controller = new AbortController()
+    const { signal } = controller
+    let pending = false
+    const timer = setInterval(async () => {
+      if (document.hidden || pending) return
+      pending = true
+      try {
+        const r = await api<{ items: Item[] }>(base + 'activity', {
+          headers: { 'X-Dhanora-Shop': session.id }, signal
+        })
+        if (!signal.aborted) {
+          update((old) => old && {
+            ...old,
+            sections: old.sections.map((x) => (x.title === 'Activity' ? { ...x, rows: r.items } : x))
+          })
+        }
+      } catch (error) {
+        if (!signal.aborted) {
+          poll(false)
+          failure(error)
+        }
+      } finally {
+        pending = false
+      }
     }, 5000)
     const stop = setTimeout(() => poll(false), 120000)
     return () => {
+      controller.abort()
       clearInterval(timer)
       clearTimeout(stop)
     }

@@ -21,7 +21,13 @@ import pypdfium2
 import tesserocr
 from PIL import Image, ImageChops, ImageOps
 
-from .db import require
+from .db import dump, hashof, require
+from .read_cache import ReadCache
+
+READS = ReadCache(limit=4 << 20, entries=128, ttl=300)
+PREVIEWS = ReadCache(limit=8 << 20, entries=32, ttl=300)
+# Only identical, in-flight attempts share a generation. Never replay a model reply.
+ATTEMPTS = ReadCache(limit=0, entries=0, ttl=0)
 
 HERE = Path(__file__).parent
 WEIGHTS = json.loads((HERE / "weights.json").read_text())
@@ -146,13 +152,24 @@ def predict(img, count, text):
     return ["report", "read_again", "ask_owner"][scores.index(max(scores))], angle
 
 
-def ocr(image, lang="eng+hin+mar"):
+def ocr(image, lang="eng+hin+mar", regions=None):
     with tesserocr.PyTessBaseAPI(
         path=str(HERE / "tessdata"), lang=lang, psm=tesserocr.PSM.SINGLE_BLOCK
     ) as engine:
         engine.SetImage(image)
         engine.Recognize()
-        return engine.GetUTF8Text()
+        text = engine.GetUTF8Text()
+        if regions is not None:
+            line = tesserocr.RIL.TEXTLINE
+            cursor = engine.GetIterator()
+            while cursor and not cursor.Empty(line):
+                quote = (cursor.GetUTF8Text(line) or "").strip()
+                box = cursor.BoundingBox(line)
+                if quote and box:
+                    regions.append((quote, box))
+                if not cursor.Next(line):
+                    break
+        return text
 
 
 def render(data, mime):
@@ -224,7 +241,7 @@ def complete(model, messages, *, vision_trace=None):
     return content.strip()
 
 
-def vision(img, fields, info):
+def vision(load_image, fields, info):
     model = os.getenv("DHANORA_VISION_MODEL")
     # Retain visionConsulted for older clients. It signals an attempt, not proof
     # of a response or a verified proposal.
@@ -239,6 +256,7 @@ def vision(img, fields, info):
             info["visionReason"] = reason
             return
     info.update(visionConsulted=True, model=model)
+    img = load_image()
     img = img.copy().crop(
         ImageChops.difference(img, Image.new("RGB", img.size, "white")).getbbox()
     )
@@ -321,13 +339,14 @@ def question(f, info):
             break
 
 
-def extract(data, mime, suppliers):
+def _read(data, mime, suppliers, images):
     img, text = render(data, mime)
     adapter = "pdf_text" if text.strip() else "ocr"
     if mime == "text/plain":
         adapter = "typed"
+    regions = []
     if adapter == "ocr":
-        text = ocr(img)
+        text = ocr(img, "eng+hin+mar", regions)
     f = parse(text, suppliers)
     action, angle = predict(img, len(missing(f)), text)
     info = dict(
@@ -347,9 +366,11 @@ def extract(data, mime, suppliers):
     ):
         info["routing"]["action"] = "read_again"
         info["retried"] = True
+        original = img
         for a in dict.fromkeys([-angle, angle, 0]):
-            better = img.rotate(a, expand=True, fillcolor="white") if a else img
-            read = ocr(better, "eng")
+            better = original.rotate(a, expand=True, fillcolor="white") if a else original
+            candidate_regions = []
+            read = ocr(better, "eng", candidate_regions)
             candidate = parse(read, suppliers)
             # Never discard a suspicious instruction during OCR retries.
             f["instruction"] |= candidate["instruction"]
@@ -364,11 +385,12 @@ def extract(data, mime, suppliers):
                 )
                 candidate["instruction"] = f["instruction"]
                 f, text, img = candidate, read, better
+                regions = candidate_regions
                 info["rotation"] = a
             if not missing(f):
                 break
         info["steps"].append("Rechecked page alignment and OCR.")
-    vision(img, f, info)
+    images.append(img)
     for key in [
         "invoiceNumber",
         "purchaseOrderId",
@@ -383,15 +405,57 @@ def extract(data, mime, suppliers):
             if parse(line, []).get(key) == value:
                 info["evidence"].append(dict(field=key, quote=line.strip()[:150]))
                 break
-    question(f, info)
+    # Store geometry only for lines that can become evidence. This lets a
+    # different worker draw the overlay without rerunning multilingual OCR.
+    if adapter == "ocr":
+        quotes = {e["quote"] for e in info["evidence"] + f["printed"]}
+        info["regions"] = [[hashof(q), box] for q, box in regions if q in quotes][:128]
     return f, info, adapter
 
 
-def highlight(data, mime, info):
+def _page(data, mime, info):
+    image, text = render(data, mime)
+    if info.get("rotation"):
+        image = image.rotate(info["rotation"], expand=True, fillcolor="white")
+    return image, text
+
+
+def extract(data, mime, suppliers, *, shop=None, attempt=None):
+    images = []
+    if shop is None:
+        fields, info, adapter = _read(data, mime, suppliers, images)
+    else:
+        # Only IDs and names affect parsing. Never store a supplier's bank
+        # details, the original file, the model answer or any payment decision.
+        names = [(s["id"], s["name"]) for s in suppliers]
+        key = (shop, mime, hashof(data), hashof(dump(names)))
+        raw = READS.get(key, lambda: dump(_read(data, mime, suppliers, images)).encode())
+        fields, info, adapter = json.loads(raw)
+
+    def investigate():
+        vision(lambda: images[0] if images else _page(data, mime, info)[0], fields, info)
+        question(fields, info)
+        return fields, info, adapter
+
+    if shop is not None and attempt is not None and os.getenv("DHANORA_VISION_MODEL"):
+        raw = ATTEMPTS.get((key, attempt), lambda: dump(investigate()).encode())
+        return tuple(json.loads(raw))
+    return investigate()
+
+
+def highlight(data, mime, info, *, shop=None):
+    if shop is None:
+        return _highlight(data, mime, info)
+    overlay = [info.get("rotation"), "rotation" in info, info["evidence"], info.get("regions")]
+    key = (shop, mime, hashof(data), hashof(dump(overlay)))
+    return PREVIEWS.get(key, lambda: _highlight(data, mime, info))
+
+
+def _highlight(data, mime, info):
     """Draw only text regions we can map back to the stored quotes. Never edit the original."""
     from PIL import ImageDraw
 
-    img, text = render(data, mime)
+    img, text = _page(data, mime, info)
     boxes = []
     quotes = [e["quote"] for e in info["evidence"]]
     if mime == "application/pdf" and text.strip():
@@ -417,22 +481,14 @@ def highlight(data, mime, info):
                         (height - min(b)) * img.height / height,
                     )
                 )
+    elif "regions" in info:
+        wanted = {hashof(q) for q in quotes}
+        boxes = [box for digest, box in info["regions"] if digest in wanted]
     else:
-        if info.get("rotation"):
-            img = img.rotate(info["rotation"], expand=True, fillcolor="white")
-        lang = "eng" if "rotation" in info else "eng+hin+mar"
-        with tesserocr.PyTessBaseAPI(
-            path=str(HERE / "tessdata"), lang=lang, psm=tesserocr.PSM.SINGLE_BLOCK
-        ) as engine:
-            engine.SetImage(img)
-            engine.Recognize()
-            line = tesserocr.RIL.TEXTLINE
-            cursor = engine.GetIterator()
-            while cursor and not cursor.Empty(line):
-                if cursor.GetUTF8Text(line).strip() in quotes:
-                    boxes.append(cursor.BoundingBox(line))
-                if not cursor.Next(line):
-                    break
+        # Older invoices have no persisted coordinates.
+        regions = []
+        ocr(img, "eng" if "rotation" in info else "eng+hin+mar", regions)
+        boxes = [box for q, box in regions if q in quotes]
     require(boxes, "Could not locate evidence. Check the original.", 422)
     draw = ImageDraw.Draw(img, "RGBA")
     for l, t, r, b in boxes:
