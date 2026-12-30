@@ -33,3 +33,30 @@ def test_review_launcher_uses_disposable_ledger_and_no_deployment_secrets(monkey
     local_demo.main()
     assert paths and not paths[0].parent.exists()
     assert "unrelated-server-value" not in capsys.readouterr().out
+
+
+def test_vision_demo_preserves_only_loopback_model_settings(monkeypatch, tmp_path):
+    import pytest
+
+    monkeypatch.setattr(os, "environ", dict(os.environ))
+    monkeypatch.chdir(tmp_path)
+    Path("out").mkdir()
+    Path("out/index.html").touch()
+    monkeypatch.setattr(sys, "argv", ["demo", "--vision"])
+    os.environ.update(
+        DHANORA_VISION_MODEL="local-vision", DHANORA_MODEL_KEY="test-only",
+        DHANORA_VISION_BASE_URL="https://external.invalid/v1",
+        DHANORA_EXTERNAL_INFERENCE="1", DATABASE_URL="unrelated",
+        DHANORA_CHAT_MODEL="other", DHANORA_ADMIN_TOKEN="private",
+    )
+    with pytest.raises(SystemExit, match="2"):
+        local_demo.main()
+    os.environ["DHANORA_VISION_BASE_URL"] = "http://127.0.0.1:23456/v1"
+    def check(*args, **kwargs):
+        assert os.environ["DHANORA_VISION_MODEL"] == "local-vision"
+        assert os.environ["DHANORA_MODEL_KEY"] == "test-only"
+        assert os.environ["DHANORA_VISION_BASE_URL"] == "http://127.0.0.1:23456/v1"
+        assert os.environ["DHANORA_EXTERNAL_INFERENCE"] == "0"
+        assert not {"DHANORA_CHAT_MODEL", "DHANORA_ADMIN_TOKEN", "DATABASE_URL"} & os.environ.keys()
+    monkeypatch.setattr(local_demo.uvicorn, "run", check)
+    local_demo.main()

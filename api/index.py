@@ -147,6 +147,23 @@ def reader_role(u):
     restrict(u, "admin", "owner", "manager", "auditor", "accountant", "employee")
 
 
+@app.get("/api/v1/invoices/{bid}/evidence")
+def evidence(request: Request, bid: str):
+    with transaction() as db:
+        u, _, shop = scope(db, request)
+        reader_role(u)
+        r = db.one(
+            "SELECT mime,source,detail FROM invoices WHERE merchant=? AND id=?",
+            shop, bid,
+        )
+        require(r and r["source"], "Document not found.", 404)
+        detail = json.loads(r["detail"])
+        require(detail.get("hasEvidenceImage"), "No image evidence.", 404)
+    # Always check access before a cache hit. Release the ledger before rendering.
+    image = highlight(bytes(r["source"]), r["mime"], detail["investigation"], shop=shop)
+    return Response(image, media_type="image/jpeg")
+
+
 @app.get("/api/v1/{path:path}")
 def get(request: Request, path: str):
     with transaction(
@@ -238,13 +255,6 @@ def get(request: Request, path: str):
                     id,
                     bid,
                 )
-                if parts[2] == "evidence" and r and r["source"]:
-                    d, _ = getbill(db, id, bid)
-                    require(d.get("hasEvidenceImage"), "No image evidence.", 404)
-                    return Response(
-                        highlight(bytes(r["source"]), r["mime"], d["investigation"]),
-                        media_type="image/jpeg",
-                    )
                 require(
                     parts[2] == "document" and r and r["source"],
                     "Document not found.",
@@ -308,7 +318,9 @@ def upload(req, key, data, mime, inbox=False, sender=""):
             "Invoice intelligence",
             "Reading " + actual + " · " + str(len(data)) + " bytes",
         )
-    read = extract(data, actual, p["trustedSeed"]["suppliers"])
+    read = extract(
+        data, actual, p["trustedSeed"]["suppliers"], shop=id, attempt=args
+    )
     with transaction(shop) as db:
         user, current, current_id = scope(db, req, True)
         require(

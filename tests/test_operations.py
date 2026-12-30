@@ -399,3 +399,18 @@ def test_additive_migration_keeps_v1_claim(monkeypatch, tmp_path):
     assert upload()["invoice"]["reasonCode"] == "duplicate_invoice"
     assert get("budget")["spentPaise"] == 1850000
     assert get()["revision"] == 5
+
+
+def test_warm_evidence_requires_access_and_duplicate_rechecks_policy():
+    first = upload()
+    assert first["invoice"]["status"] == "paid"
+    route = "/api/v1/invoices/" + first["invoice"]["id"] + "/evidence"
+    image = client.get(route, headers=headers())
+    assert image.status_code == 200 and image.content.startswith(b"\xff\xd8")
+    assert image.headers["cache-control"] == "private, no-store"
+    assert client.get(route, headers=headers("expired")).status_code == 401
+    assert client.get(route, headers=headers()).content == image.content
+    again = upload()
+    assert again["invoice"]["reasonCode"] == "duplicate_invoice"
+    assert not again["sandboxPaymentId"]
+    assert get("budget")["spentPaise"] == 1850000

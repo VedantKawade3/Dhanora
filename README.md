@@ -19,7 +19,7 @@ npm run build
 npm run demo
 ```
 
-Open **http://127.0.0.1:8000**. Enter the temporary owner token printed in the terminal. Keep that terminal private. Use `npm run demo -- --port 8080` if the port is occupied. This launcher binds to loopback, ignores deployment credentials, disables external inference and fixes the business week to 7–13 December 2026. Ctrl+C ends the session. Starting again creates a fresh SQLite ledger. For an Android connection, admin tools or model inference, use the [configurable setup](#local-setup) instead.
+Open **http://127.0.0.1:8000**. Enter the temporary owner token printed in the terminal. Keep that terminal private. Use `npm run demo -- --port 8080` if the port is occupied. This launcher binds to loopback, ignores deployment credentials, disables external inference and fixes the business week to 7–13 December 2026. Ctrl+C ends the session. Starting again creates a fresh SQLite ledger. For local vision see [Run and verify live invoice vision](#ai-and-safety-boundaries). For an Android connection or admin tools, use the [configurable setup](#local-setup).
 
 ## Review the prototype in five minutes
 
@@ -90,6 +90,19 @@ The web UI is a static Next.js export. Both the browser and the native Android a
 | `backend/tools.py` | Forms and permission checks shared by the browser and native Operations screens |
 | `backend/simulation.py` | Isolated evaluation through the actual reader, policy and sandbox settlement |
 
+## Static frontend with a separate API
+
+For a low-compute frontend, run the Python API on a machine you control behind HTTPS. Keep the database, tokens, OCR and optional loopback vision service there. Set `DHANORA_WEB_ORIGIN` on the API to the browser site's exact HTTPS origin. Configure the trusted TLS proxy to forward the scheme and preserve Origin, cookies and Authorization. Point Android at the HTTPS API origin.
+
+```sh
+npm run build
+python scripts/static_host.py https://api.example.org
+```
+
+Replace the example with your trusted API origin. The script prints a new deployment directory under `.data`. Inspect the generated rewrite before deploying that directory separately using the Vercel Other preset with no build override. It contains the exported site and an /api rewrite. The destination receives credentials and documents. Run the daily authenticated GET /api/cron from your own scheduler or use manual inbox processing. The normal repository deployment below still runs Python on Vercel. Deploying the static package is an explicit, separate choice.
+
+Within each Python process, repeated reads and highlighted images can reuse shop-scoped artifacts for five minutes with a combined 12 MiB payload limit. The simulator shares only synthetic document reads. Every run uses a new ledger. Cold workers still perform OCR. Each new vision attempt calls the model and each new submission goes through the current payment rules.
+
 ## Deploy to Vercel Hobby
 
 Use Hobby for a personal, non-commercial demonstration and check the current plan terms and quotas before launch. A paid business, a public production service or processing real invoices needs a separate hosting, privacy and security review.
@@ -148,7 +161,15 @@ Use http://127.0.0.1:8000 and enter the owner token from your own shell. To see 
 
 The page classifier and OCR run in Python with packaged assets. The workflow calls specialized extraction, matching, risk and cash checks. The final authorization and money arithmetic are deterministic. Printed evidence can be opened as an annotated image where regions can be located. Previously approved supplier label corrections can suggest a missing field for a fresh review. No model can approve a bill or replace the trusted destination.
 
-Optional local inference uses an OpenAI-compatible chat completions endpoint. With llama.cpp, the SmolVLM2-2.2B-Instruct Q4_K_M model and its matching Q8_0 vision projector, run a local server with the alias SmolVLM2-2.2B-Instruct at http://127.0.0.1:11434/v1. Set DHANORA_VISION_MODEL to that alias for the API. The vision tool proposes a missing order reference and checks the printed quote. DHANORA_CHAT_MODEL optionally classifies unknown question intents. The assistant cannot write payments. Local dictation and speech playback require compatible devices and installed languages.
+For live invoice vision, use the local launcher with Qwen3-VL-2B-Instruct or SmolVLM-500M-Instruct. It verifies the model, projector and llama.cpp release and starts an authenticated loopback service. The model sees an image and a question about the missing order reference. The Python service independently checks the printed line against the proposal. The connected web and Android investigation screens show the outcome, quote and response time when available. The model can never release money.
+
+```sh
+# In the activated web Python environment after npm run build
+python scripts/vision/local.py setup
+python scripts/vision/local.py demo
+```
+
+Upload [alternate-order.pdf](scripts/fixtures/alternate-order.pdf) to this fresh shop. The expected result is a printed match for PO-101 and an approval hold. The default `npm run demo` keeps the model disabled, so the same upload asks the owner for the order number. The separate DHANORA_CHAT_MODEL option classifies unknown question intents. The assistant cannot write payments. Local dictation and speech playback require compatible devices and installed languages.
 
 A Vercel function cannot reach a model running at localhost on your laptop. Leave model variables unset on Hobby for packaged extraction and the built-in assistant. An independently hosted HTTPS endpoint requires DHANORA_VISION_BASE_URL, DHANORA_EXTERNAL_INFERENCE=1 and optionally DHANORA_MODEL_KEY. Only enable that after approving the destination and data handling. That opt-in can send invoice images and questions to the endpoint. No external inference provider is bundled.
 
@@ -159,8 +180,8 @@ export CHROMIUM_PATH=/usr/bin/chromium
 npm run verify
 # Optional disposable PostgreSQL server on loopback with database creation rights
 TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:5432/postgres npm run test:postgres
-# Optional local SmolVLM2 endpoint as described above
-node scripts/vision/verify-web.mjs
+# After vision setup. Omit --android and its path for browser only.
+python scripts/vision/local.py verify --android ../DhanoraAndroid
 ```
 
 The verification command builds the static site and runs Python integration tests, seven labelled documents, HTTP and browser tests, and a 504-case synthetic text benchmark. The PostgreSQL test runner uses disposable databases and one SQLite migration fixture. It also runs a local concurrency check and browser verification with a fixed vision protocol response. With both checkouts installed, run `bash ../DhanoraAndroid/scripts/verify-round2.sh` for both clients. See the [Android guide](https://github.com/VedantKawade3/DhanoraAndroid#run-both-repositories-locally) for the PostgreSQL, portable graphics and live model options. Physical-device permissions, real hosted quotas and third-party service behavior require their own checks.

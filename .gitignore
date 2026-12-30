@@ -8,6 +8,7 @@ next-env.d.ts
 /vision-proof.json
 /vision-web.json
 /vision-web.png
+*.gguf
 
 out/
 .vercel/
