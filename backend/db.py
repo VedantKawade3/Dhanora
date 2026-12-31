@@ -11,6 +11,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import uuid4
 
+import certifi
 import psycopg
 from fastapi import HTTPException
 from psycopg.rows import dict_row
@@ -318,7 +319,9 @@ def transaction(lock=None):
             if urlsplit(url).hostname in ("localhost", "127.0.0.1", "::1")
             else {
                 "sslmode": "verify-full",
-                "sslrootcert": os.getenv("PGSSLROOTCERT", "system"),
+                # Vercel may lack a CA store discoverable by bundled libpq.
+                "sslrootcert": os.getenv("PGSSLROOTCERT")
+                or (certifi.where() if os.getenv("VERCEL") else "system"),
             }
         )
         c = psycopg.connect(
